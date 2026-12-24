@@ -61,7 +61,7 @@ import com.moziik.app.ui.composants.LogoMoziik
 @Composable
 fun EcranMonCompte(onOuvrir: (String) -> Unit) {
     val c = conteneur()
-    val modele: CompteModele = viewModel { CompteModele(c.reseau.api, c.session, c.horsLigne) }
+    val modele: CompteModele = viewModel { CompteModele(c) }
     val profil by modele.profil.collectAsStateWithLifecycle()
     val deconnexion by modele.deconnexion.collectAsStateWithLifecycle()
 

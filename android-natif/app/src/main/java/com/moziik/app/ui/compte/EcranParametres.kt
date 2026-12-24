@@ -94,7 +94,7 @@ fun EcranParametres(onRetour: () -> Unit, onOuvrir: (String) -> Unit) {
                 R.drawable.lucide_alarm_clock, "Réveil musical",
                 if (reveilActif) "%02d:%02d".format(reveilMinutes / 60, reveilMinutes % 60) else "Désactivé",
             ) { onOuvrir(PARAMETRES_REVEIL) }
-            Ligne(R.drawable.lucide_audio_waveform, "Fondu entre les titres", if (fondu == 0) "Aucun" else "$fondu secondes") { choixFondu = true }
+            Ligne(R.drawable.lucide_blend, "Fondu entre les titres", if (fondu == 0) "Aucun" else "$fondu secondes") { choixFondu = true }
             Box(Modifier.padding(vertical = 4.dp)) {
                 Interrupteur(volumeEgal, "Volume égal entre les titres") { c.reglages.choisirVolumeEgal(it) }
             }
@@ -117,7 +117,7 @@ fun EcranParametres(onRetour: () -> Unit, onOuvrir: (String) -> Unit) {
                 Interrupteur(mixHebdo, "Mix de la semaine hors connexion") { c.reglages.choisirMixHebdo(it) }
             }
             Text(
-                "Avec Premium, en Wi-Fi seulement : vos titres aimés se téléchargent d'eux-mêmes, et repartent quand vous ne les aimez plus. Le mix de la semaine garde une trentaine de titres « Pour toi », renouvelés tous les sept jours.",
+                "Avec Premium, en Wi-Fi seulement : tes titres aimés se téléchargent d'eux-mêmes, et repartent quand tu ne les aimes plus. Le mix de la semaine garde une trentaine de titres « Pour toi », renouvelés tous les sept jours.",
                 style = Texte.secondaire, color = p.encreAttenuee.compose, modifier = Modifier.padding(top = 2.dp),
             )
         }
@@ -156,6 +156,11 @@ fun EcranParametres(onRetour: () -> Unit, onOuvrir: (String) -> Unit) {
                 enCours = verification,
             ) {
                 if (verification) return@Ligne
+                // Sans réseau, les deux sources se taisent : « à jour » serait une fausse réponse.
+                if (!c.reglages.reseauDisponible()) {
+                    c.alertes.signaler(AlerteLecture.Message("Pas de réseau : impossible de rechercher une mise à jour."))
+                    return@Ligne
+                }
                 verification = true
                 portee.launch {
                     val nouvelle = runCatching { c.miseAJour.disponible(demandee = true) }.getOrNull()
@@ -173,7 +178,7 @@ fun EcranParametres(onRetour: () -> Unit, onOuvrir: (String) -> Unit) {
                     .putExtra(Intent.EXTRA_TEXT, "Écoute Moziik sur Android :\n$LIEN_DERNIERE_VERSION")
                 runCatching { contexte.startActivity(Intent.createChooser(envoi, "Partager").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
-            Ligne(R.drawable.lucide_shield, "Confidentialité", "Vos données, ce qu'on en fait, vos droits") {
+            Ligne(R.drawable.lucide_shield, "Confidentialité", "Tes données, ce qu'on en fait, tes droits") {
                 ouvrirLien(contexte, "${BuildConfig.SITE}confidentialite", p.base.compose.toArgb())
             }
             Ligne(R.drawable.lucide_file_text, "Mentions légales", "Sur le site de Moziik") {

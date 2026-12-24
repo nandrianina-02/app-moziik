@@ -459,49 +459,75 @@ fun EcranSecurite(aUnMotDePasse: Boolean, onRetour: () -> Unit) {
     var erreurMdp by remember { mutableStateOf<String?>(null) }
     var enCours by remember { mutableStateOf(false) }
     var appareils by remember { mutableStateOf<List<Appareil>?>(null) }
+    var erreurAppareils by remember { mutableStateOf<String?>(null) }
     var retrait by remember { mutableStateOf<String?>(null) }
     var toutFermer by remember { mutableStateOf(false) }
-    val charger: suspend () -> Unit = { appareils = runCatching { c.compte.appareils() }.getOrDefault(emptyList()) }
-    LaunchedEffect(Unit) { charger() }
+    var fermeture by remember { mutableStateOf(false) }
+    var essai by remember { mutableStateOf(0) }
+    // Une panne n'est pas « aucun appareil » : elle se dit, avec de quoi réessayer.
+    val charger: suspend () -> Unit = {
+        try {
+            appareils = c.compte.appareils()
+            erreurAppareils = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            erreurAppareils = messageErreur(e)
+        }
+    }
+    LaunchedEffect(essai) { charger() }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val modifierMotDePasse: () -> Unit = {
+        erreurMdp = when {
+            aUnMotDePasse && actuel.isEmpty() -> "Mot de passe actuel requis."
+            nouveau.length < 8 -> "Le nouveau mot de passe doit faire 8 caractères au moins."
+            else -> null
+        }
+        if (erreurMdp == null && !enCours) {
+            focus.clearFocus()
+            enCours = true
+            portee.launch {
+                try {
+                    c.compte.changerMotDePasse(actuel, nouveau)
+                    actuel = ""
+                    nouveau = ""
+                    c.alertes.signaler(AlerteLecture.Message("Mot de passe enregistré.", succes = true))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ErreurApi) {
+                    erreurMdp = if (e.statut == 403) "Mot de passe actuel incorrect." else messageErreur(e)
+                } catch (e: Exception) {
+                    erreurMdp = messageErreur(e)
+                }
+                enCours = false
+            }
+        }
+    }
 
     PageReglage("Sécurité", onRetour) {
         Rubrique(if (aUnMotDePasse) "Modifier le mot de passe" else "Définir un mot de passe", if (aUnMotDePasse) null else "Pour te connecter aussi avec ton email, en plus de Google.")
         if (aUnMotDePasse) {
-            ChampTexte(actuel, { actuel = it }, "Mot de passe actuel", R.drawable.lucide_lock, saisie = Saisie.MOT_DE_PASSE)
+            ChampTexte(
+                actuel, { actuel = it }, "Mot de passe actuel", R.drawable.lucide_lock, saisie = Saisie.MOT_DE_PASSE,
+                onValider = { focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) },
+            )
             Spacer(Modifier.height(12.dp))
         }
-        ChampTexte(nouveau, { nouveau = it }, "Nouveau mot de passe", R.drawable.lucide_key_round, saisie = Saisie.MOT_DE_PASSE, indication = "8 caractères au moins")
+        ChampTexte(
+            nouveau, { nouveau = it }, "Nouveau mot de passe", R.drawable.lucide_key_round, saisie = Saisie.MOT_DE_PASSE, indication = "8 caractères au moins",
+            actionClavier = androidx.compose.ui.text.input.ImeAction.Done, onValider = modifierMotDePasse,
+        )
         MessageErreur(erreurMdp, Modifier.padding(top = 12.dp))
         Spacer(Modifier.height(16.dp))
-        BoutonPrincipal(if (aUnMotDePasse) "Modifier" else "Définir", {
-            erreurMdp = when {
-                aUnMotDePasse && actuel.isEmpty() -> "Mot de passe actuel requis."
-                nouveau.length < 8 -> "Le nouveau mot de passe doit faire 8 caractères au moins."
-                else -> null
-            }
-            if (erreurMdp == null && !enCours) {
-                enCours = true
-                portee.launch {
-                    try {
-                        c.compte.changerMotDePasse(actuel, nouveau)
-                        actuel = ""
-                        nouveau = ""
-                        c.alertes.signaler(AlerteLecture.Message("Mot de passe enregistré.", succes = true))
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: ErreurApi) {
-                        erreurMdp = if (e.statut == 403) "Mot de passe actuel incorrect." else messageErreur(e)
-                    } catch (e: Exception) {
-                        erreurMdp = messageErreur(e)
-                    }
-                    enCours = false
-                }
-            }
-        }, enCours = enCours)
+        BoutonPrincipal(if (aUnMotDePasse) "Modifier" else "Définir", modifierMotDePasse, enCours = enCours)
 
         Rubrique("Appareils connectés", "Les téléphones et navigateurs où ton compte est ouvert.")
         val liste = appareils
-        if (liste == null) {
+        val erreurListe = erreurAppareils
+        if (liste == null && erreurListe != null) {
+            MessageErreur(erreurListe)
+            LienTexte("Réessayer", { essai++ }, Modifier.padding(top = 6.dp))
+        } else if (liste == null) {
             Egaliseur(hauteur = 16.dp)
         } else if (liste.isEmpty()) {
             Text("Aucun autre appareil.", style = Texte.corps, color = p.encreAttenuee.compose)
@@ -533,13 +559,18 @@ fun EcranSecurite(aUnMotDePasse: Boolean, onRetour: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(p.rayon.dp)).border(BorderStroke(1.dp, p.bordure.compose), RoundedCornerShape(p.rayon.dp)).clickable(role = Role.Button) { toutFermer = true }.padding(14.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(p.rayon.dp)).border(BorderStroke(1.dp, p.bordure.compose), RoundedCornerShape(p.rayon.dp))
+                .clickable(enabled = !fermeture, role = Role.Button) { toutFermer = true }.padding(14.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icone(R.drawable.lucide_shield, description = null, teinte = p.danger.compose, taille = 18.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("Fermer toutes les sessions", style = Texte.corpsFort, color = p.danger.compose)
+            if (fermeture) {
+                Egaliseur(hauteur = 16.dp, libelle = "Fermeture des sessions en cours")
+            } else {
+                Icone(R.drawable.lucide_shield, description = null, teinte = p.danger.compose, taille = 18.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Fermer toutes les sessions", style = Texte.corpsFort, color = p.danger.compose)
+            }
         }
     }
 
@@ -551,13 +582,18 @@ fun EcranSecurite(aUnMotDePasse: Boolean, onRetour: () -> Unit) {
             onFermer = { toutFermer = false },
             onConfirmer = {
                 toutFermer = false
-                portee.launch {
-                    runCatching { c.compte.toutFermer() }
-                        .onSuccess {
-                            c.session.deconnexion()
-                            c.alertes.signaler(AlerteLecture.Message("Toutes les sessions sont fermées.", succes = true))
-                        }
-                        .onFailure { c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
+                if (!fermeture) {
+                    fermeture = true
+                    // Portée de l'app : la déconnexion fait quitter cet écran, elle doit aller au bout.
+                    c.portee.launch {
+                        runCatching { c.compte.toutFermer() }
+                            .onSuccess {
+                                deconnexionComplete(c, effacer = false)
+                                c.alertes.signaler(AlerteLecture.Message("Toutes les sessions sont fermées.", succes = true))
+                            }
+                            .onFailure { c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
+                        fermeture = false
+                    }
                 }
             },
         )

@@ -158,7 +158,7 @@ fun EcranReveil(onRetour: () -> Unit) {
             }
         }
         Text(
-            "Le volume monte doucement sur une minute. Sans réseau, ce sont vos titres téléchargés qui jouent.",
+            "Le volume monte doucement sur une minute. Sans réseau, ce sont tes titres téléchargés qui jouent.",
             style = Texte.secondaire, color = p.encreAttenuee.compose, modifier = Modifier.padding(top = 4.dp),
         )
 

@@ -208,6 +208,19 @@ class Lecteur(private val contexte: Context, private val site: String) {
         if (de != vers && de in 0 until c.mediaItemCount && vers in 0 until c.mediaItemCount) c.moveMediaItem(de, vers)
     }
 
+    /**
+     * Vide toute la file, titre en cours compris (effacement des données à la
+     * déconnexion). Le service, voyant la file vide, oublie aussi la reprise
+     * sauvegardée (ServiceLecture) : elle ne peut donc pas être réécrite
+     * derrière par une sauvegarde encore en route.
+     */
+    fun viderLaFile() = avec { c -> if (c.mediaItemCount > 0) c.clearMediaItems() }
+
+    /** Supprime la file sauvegardée pour le prochain lancement (E10). */
+    fun oublierReprise() {
+        oublierRepriseSauvegardee(contexte)
+    }
+
     /** Retire tout ce qui suit le titre en cours ; la suite automatique reprendra à la fin. */
     fun viderLaSuite() = avec { c ->
         val i = c.currentMediaItemIndex
@@ -290,6 +303,11 @@ internal fun garderReprise(contexte: Context, joueur: Player) {
         provisoire.writeText(JsonMoziik.encodeToString(Reprise.serializer(), reprise))
         if (!provisoire.renameTo(cible)) provisoire.delete()
     }
+}
+
+/** Sans file sauvegardée, le lancement suivant démarre sans file plutôt qu'avec celle d'un compte quitté. */
+internal fun oublierRepriseSauvegardee(contexte: Context) {
+    runCatching { fichierDeReprise(contexte).delete() }
 }
 
 /**

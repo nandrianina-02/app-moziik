@@ -196,9 +196,17 @@ internal fun emailValide(email: String): Boolean = Regex("^[^@\\s]+@[^@\\s]+\\.[
 suspend fun deconnexionComplete(c: Conteneur, effacer: Boolean) {
     // Un titre téléchargé tient au compte (Premium) : sa lecture s'arrête avec la session.
     // Un titre écouté en ligne continue, dans la limite d'écoute des visiteurs.
-    val courant = c.lecteur.etat.value.courant?.id
-    if (courant != null && c.horsLigne.telechargements.estTelecharge(courant)) c.lecteur.mettreEnLecture(false)
+    val lecture = c.lecteur.etat.value
+    val courant = lecture.courant?.id
+    val arrete = courant != null && c.horsLigne.telechargements.estTelecharge(courant)
+    if (arrete) c.lecteur.mettreEnLecture(false)
     if (effacer) {
+        // La file du compte quitté ne doit pas revenir au lancement suivant. Une écoute en
+        // cours continue, avec sa file ; sinon la file est vidée, et le service oublie la
+        // reprise quand il la voit vide. Le fichier est aussi supprimé tout de suite, pour le
+        // cas où le service ne tourne pas.
+        if (arrete || !(lecture.enLecture || lecture.attente)) c.lecteur.viderLaFile()
+        c.lecteur.oublierReprise()
         // Un échec d'effacement (disque) ne doit pas empêcher la déconnexion demandée.
         runCatching { c.horsLigne.effacerDonneesDuCompte() }
         // Les dernières recherches ne sont pas rangées par compte : effacer les données de

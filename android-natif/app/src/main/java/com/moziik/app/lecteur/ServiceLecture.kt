@@ -479,7 +479,13 @@ class ServiceLecture : MediaLibraryService() {
             // La file sauvegardée à chaque changement, la position à chaque pause (E10). Ici, dans le
             // service, et non dans l'app : la lecture continue écran éteint, l'app fermée.
             if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED)) {
-                garderReprise(this@ServiceLecture, joueur)
+                // Une file devenue vide ne l'est que par un geste explicite (Lecteur.viderLaFile : effacement
+                // à la déconnexion) : la reprise est alors oubliée ici, après toute sauvegarde demandée avant.
+                if (events.contains(Player.EVENT_TIMELINE_CHANGED) && joueur.mediaItemCount == 0) {
+                    oublierRepriseSauvegardee(this@ServiceLecture)
+                } else {
+                    garderReprise(this@ServiceLecture, joueur)
+                }
             }
         }
 

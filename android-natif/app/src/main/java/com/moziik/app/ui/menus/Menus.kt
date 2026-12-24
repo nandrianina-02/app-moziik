@@ -72,12 +72,14 @@ import com.moziik.app.ui.composants.LienTexte
 import com.moziik.app.ui.composants.MessageErreur
 import com.moziik.app.ui.composants.NomArtiste
 import com.moziik.app.ui.composants.Pochette
+import com.moziik.app.ui.composants.pulsation
 import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.horsligne.reagirAuRefus
 import com.moziik.app.ui.navigation
 import com.moziik.app.ui.partager
 import com.moziik.app.ui.partagerEnImage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.moziik.app.donnees.horsligne.ActionGardee
 
@@ -108,6 +110,12 @@ class Menus {
         private set
     var compositionIA by mutableStateOf(false)
         private set
+    /**
+     * « Ne plus aimer » confié à l'écran d'où le menu s'ouvre : la bibliothèque retire
+     * alors la ligne tout de suite et propose de l'annuler, au lieu d'un envoi immédiat.
+     */
+    var retraitAime by mutableStateOf<(() -> Unit)?>(null)
+        private set
 
     fun composerAvecIA() {
         compositionIA = true
@@ -126,9 +134,10 @@ class Menus {
         envoi = null
     }
 
-    fun titre(titre: Titre, source: String? = null, extras: List<ActionMenu> = emptyList()) {
+    fun titre(titre: Titre, source: String? = null, extras: List<ActionMenu> = emptyList(), retirerAime: (() -> Unit)? = null) {
         this.source = source
         this.extras = extras
+        this.retraitAime = retirerAime
         this.titre = titre
     }
 
@@ -216,8 +225,9 @@ fun Feuille(onFermer: () -> Unit, contenu: @Composable () -> Unit) {
     }
 }
 
+/** `pulse` : l'icône enfle un instant quand il devient vrai (un j'aime qu'on vient de donner). */
 @Composable
-private fun LigneMenu(icone: Int, libelle: String, actif: Boolean = false, onClick: () -> Unit) {
+private fun LigneMenu(icone: Int, libelle: String, actif: Boolean = false, pulse: Boolean = false, onClick: () -> Unit) {
     val p = LocalPalette.current
     Row(
         Modifier
@@ -226,7 +236,7 @@ private fun LigneMenu(icone: Int, libelle: String, actif: Boolean = false, onCli
             .padding(horizontal = 20.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icone(icone, description = null, teinte = if (actif) p.accent.compose else p.encreAttenuee.compose, taille = 20.dp)
+        Icone(icone, description = null, teinte = if (actif) p.accent.compose else p.encreAttenuee.compose, taille = 20.dp, modifier = Modifier.pulsation(pulse))
         Spacer(Modifier.width(16.dp))
         Text(libelle, style = Texte.corps.copy(fontWeight = FontWeight.Medium), color = p.encre.compose)
     }
@@ -242,12 +252,18 @@ private fun MenuTitre(titre: Titre, menus: Menus) {
     val portee = rememberCoroutineScope()
     val connecte = c.session.etat.value is EtatSession.Connecte
     var aime by remember(titre.id) { mutableStateOf<Boolean?>(null) }
+    // Tant que l'état réel n'est pas lu, la ligne J'aime ne répond pas : le site bascule
+    // l'état, et un appui sur un « J'aime » affiché à tort retirerait un titre aimé.
+    var lectureAime by remember(titre.id) { mutableStateOf(connecte) }
+    // Vrai seulement quand la personne vient d'aimer le titre : c'est ce qui fait pulser le coeur.
+    var aimeALinstant by remember(titre.id) { mutableStateOf(false) }
     val telecharges by c.horsLigne.telechargements.titres.collectAsStateWithLifecycle()
     val attente by c.horsLigne.attente.collectAsStateWithLifecycle()
     val telecharge = telecharges.any { it.id == titre.id }
     val enAttente = titre.id in attente
     LaunchedEffect(titre.id) {
         aime = if (connecte) appel { c.reseau.api.aime(titre.id).liked }.getOrNull() else false
+        lectureAime = false
     }
     val fermer = menus::fermerTitre
     val exiger: (String, () -> Unit) -> Unit = { raison, action ->
@@ -284,15 +300,37 @@ private fun MenuTitre(titre: Titre, menus: Menus) {
                     menus.ajouterAPlaylist(listOf(titre))
                 }
             }
-            LigneMenu(if (aime == true) R.drawable.lucide_heart_plein else R.drawable.lucide_heart, if (aime == true) "Ne plus aimer" else "J'aime", actif = aime == true) {
-                exiger("Connecte-toi pour aimer un son.") {
+            LigneMenu(
+                if (aime == true) R.drawable.lucide_heart_plein else R.drawable.lucide_heart,
+                if (aime == true) "Ne plus aimer" else "J'aime",
+                actif = aime == true,
+                pulse = aimeALinstant,
+            ) {
+                exiger("Connecte-toi pour aimer un son.") aimer@{
+                    if (lectureAime || aimeALinstant) return@aimer
                     val voulu = aime != true
-                    fermer()
-                    // La feuille se ferme aussitôt : la demande vit dans la portée de l'app, pas dans celle du menu.
+                    val retrait = menus.retraitAime
+                    if (!voulu && retrait != null) {
+                        fermer()
+                        retrait()
+                        return@aimer
+                    }
+                    if (voulu) {
+                        // Le coeur se remplit et pulse sous le doigt, puis la feuille se referme.
+                        aime = true
+                        aimeALinstant = true
+                        portee.launch {
+                            delay(320)
+                            fermer()
+                        }
+                    } else {
+                        fermer()
+                    }
+                    // La demande vit dans la portée de l'app, pas dans celle du menu qui se ferme.
                     c.portee.launch {
                         appel { c.reseau.api.basculerAime(titre.id) }
                             .onSuccess {
-                                c.alertes.signaler(AlerteLecture.Message(if (it.liked) "Ajouté à tes favoris." else "Retiré de tes favoris.", succes = true))
+                                c.alertes.signaler(AlerteLecture.Message(if (it.liked) "Ajouté à tes titres aimés." else "Retiré de tes titres aimés.", succes = true))
                                 menus.bibliothequeChangee()
                             }
                             .onFailure {
@@ -375,6 +413,8 @@ private fun AjoutPlaylist(titres: List<Titre>, menus: Menus) {
     var playlists by remember { mutableStateOf<List<PlaylistMienne>?>(null) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var enCours by remember { mutableStateOf<String?>(null) }
+    // La playlist qui vient de recevoir les titres : sa coche pulse, puis la feuille se referme.
+    var ajoutee by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         try {
             playlists = c.bibliotheque.mesPlaylists()
@@ -411,13 +451,17 @@ private fun AjoutPlaylist(titres: List<Titre>, menus: Menus) {
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !deja && enCours == null, role = Role.Button) {
+                            .clickable(enabled = !deja && enCours == null && ajoutee == null, role = Role.Button) {
                                 enCours = pl.id
+                                erreur = null
                                 portee.launch {
                                     runCatching { c.bibliotheque.ajouter(pl.id, ids) }
                                         .onSuccess {
+                                            enCours = null
+                                            ajoutee = pl.id
                                             c.alertes.signaler(AlerteLecture.Message("Ajouté à « ${pl.title} ».", succes = true))
                                             menus.bibliothequeChangee()
+                                            delay(320)
                                             menus.fermerAjout()
                                         }
                                         .onFailure { erreur = messageErreur(it) }
@@ -436,9 +480,13 @@ private fun AjoutPlaylist(titres: List<Titre>, menus: Menus) {
                                 style = Texte.secondaire, color = p.encreAttenuee.compose,
                             )
                         }
-                        when {
-                            enCours == pl.id -> Egaliseur(hauteur = 12.dp)
-                            deja -> Text("Déjà présent", style = Texte.secondaire, color = p.encreAttenuee.compose)
+                        // Toujours posée, pour que la pulsation voie passer « ajoutée » de faux à vrai.
+                        Box(Modifier.pulsation(ajoutee == pl.id), contentAlignment = Alignment.Center) {
+                            when {
+                                enCours == pl.id -> Egaliseur(hauteur = 12.dp)
+                                ajoutee == pl.id -> Icone(R.drawable.lucide_circle_check, description = "Ajouté", teinte = p.accent.compose, taille = 20.dp)
+                                deja -> Text("Déjà présent", style = Texte.secondaire, color = p.encreAttenuee.compose)
+                            }
                         }
                     }
                 }
@@ -517,9 +565,16 @@ fun DialoguePlaylist(
         ) {
             Text(entete, style = Texte.titreSection, color = p.encre.compose)
             Spacer(Modifier.height(16.dp))
-            ChampTexte(titre, { titre = it.take(150) }, "Titre", R.drawable.lucide_list_music, indication = "Ma playlist")
+            val focus = androidx.compose.ui.platform.LocalFocusManager.current
+            ChampTexte(
+                titre, { titre = it.take(150) }, "Titre", R.drawable.lucide_list_music, indication = "Ma playlist",
+                onValider = { focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) },
+            )
             Spacer(Modifier.height(12.dp))
-            ChampTexte(description, { description = it.take(1000) }, "Description", R.drawable.lucide_pencil, indication = "Facultative")
+            ChampTexte(
+                description, { description = it.take(1000) }, "Description", R.drawable.lucide_pencil, indication = "Facultative",
+                actionClavier = androidx.compose.ui.text.input.ImeAction.Done, onValider = valider,
+            )
             Spacer(Modifier.height(8.dp))
             Interrupteur(publique, "Visible par tout le monde") { publique = it }
             Text(

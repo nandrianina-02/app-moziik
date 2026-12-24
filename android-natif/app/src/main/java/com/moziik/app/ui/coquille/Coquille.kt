@@ -37,6 +37,11 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -102,7 +107,6 @@ import com.moziik.app.theme.Texte
 import com.moziik.app.theme.compose
 import com.moziik.app.ui.composants.Egaliseur
 import com.moziik.app.ui.composants.Icone
-import com.moziik.app.ui.ecrans.EcranProvisoire
 import com.moziik.app.ui.composants.LogoMoziik
 import com.moziik.app.ui.decouvrir.FicheEvenement
 import com.moziik.app.ui.notifications.EcranNotifications
@@ -134,6 +138,7 @@ import com.moziik.app.ui.compte.PARAMETRES_REVEIL
 import com.moziik.app.ui.compte.EcranReveil
 import com.moziik.app.ui.decouvrir.EcranBlindTest
 import androidx.compose.ui.platform.LocalConfiguration
+import kotlinx.coroutines.launch
 
 /**
  * La coquille commune à tous les écrans, comme celle du site sur mobile :
@@ -183,6 +188,8 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
     }
     // Terme transmis à l'onglet Recherche par un lien de l'accueil (« /recherche?q=… »).
     var termeDemande by rememberSaveable { mutableStateOf<String?>(null) }
+    // L'onglet retouché sur sa page de départ : la page remonte sa liste (RetoucheOnglet).
+    val retouches = remember { fluxRetoucheOnglet() }
 
     val aller: (Destination) -> Unit = { d ->
         tiroir.fermer()
@@ -191,7 +198,9 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
         // pile qu'on venait de quitter, et le toucher restait sans effet sur une fiche.
         val retouche = d == onglet && runCatching { navigation.getBackStackEntry(d.racine) }.isSuccess
         if (retouche) {
-            navigation.popBackStack(d.racine, inclusive = false)
+            // Déjà sur la page de départ : c'est sa liste qui remonte en haut.
+            if (navigation.currentBackStackEntry?.destination?.route == d.racine) retouches.tryEmit(d)
+            else navigation.popBackStack(d.racine, inclusive = false)
         } else {
             navigation.navigate(d.route) {
                 // Comme une barre d'onglets : une seule pile, l'état de chaque onglet est gardé.
@@ -225,10 +234,35 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
                 aller(Destination.RECHERCHE)
             },
             onAvantNavigation = tiroir::fermer,
+            onMessages = { aller(Destination.MESSAGES) },
         )
     }
 
     val menus = remember { Menus() }
+
+    // Un téléchargement retiré, d'où que ce soit (fiche, menu, Ma zone) : une barre propose de
+    // l'annuler, et ses fichiers ne partent que quand elle se referme d'elle-même (durée courte).
+    val barreRetraits = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        c.horsLigne.retraits.collect { retrait ->
+            launch {
+                // Une seule barre à la fois : la précédente se referme et son retrait part.
+                barreRetraits.currentSnackbarData?.dismiss()
+                var annule = false
+                try {
+                    annule = barreRetraits.showSnackbar(
+                        "« ${retrait.titre} » retiré de tes téléchargements.",
+                        actionLabel = "Annuler",
+                        duration = SnackbarDuration.Short,
+                    ) == SnackbarResult.ActionPerformed
+                } finally {
+                    // Coquille quittée pendant la barre (rotation, app fermée) : le retrait part quand même.
+                    if (annule) c.horsLigne.telechargements.annulerRetrait(retrait.id)
+                    else c.horsLigne.telechargements.confirmerRetrait(retrait.id)
+                }
+            }
+        }
+    }
 
     // L'autorisation de notifier (Android 13), demandée au premier téléchargement seulement.
     val demande = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -239,9 +273,16 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
     LaunchedEffect(session) {
         if (session is EtatSession.Connecte && c.push.actif) c.horsLigne.proposerAutorisation()
     }
-    // Une version plus récente publiée sur le site : proposée une fois, au lancement.
-    var nouvelle by remember { mutableStateOf<com.moziik.app.donnees.compte.VersionDisponible?>(null) }
-    LaunchedEffect(Unit) { nouvelle = c.miseAJour.disponible() }
+    // Une version plus récente publiée sur le site : proposée une fois, au lancement. Gardée à la
+    // rotation, qui recrée l'activité : sinon la fenêtre disparaissait, puis revenait après une
+    // nouvelle vérification, même écartée par « Télécharger ».
+    var nouvelle by rememberSaveable(stateSaver = SAUVEGARDE_VERSION) { mutableStateOf<com.moziik.app.donnees.compte.VersionDisponible?>(null) }
+    var versionVerifiee by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (versionVerifiee) return@LaunchedEffect
+        nouvelle = c.miseAJour.disponible()
+        versionVerifiee = true
+    }
     val contexteCoquille = androidx.compose.ui.platform.LocalContext.current
     nouvelle?.let { v ->
         com.moziik.app.ui.menus.Confirmation(
@@ -291,7 +332,7 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
         }
     }
 
-    CompositionLocalProvider(LocalNavigation provides navigationFiches, LocalMenus provides menus) {
+    CompositionLocalProvider(LocalNavigation provides navigationFiches, LocalMenus provides menus, LocalRetoucheOnglet provides retouches) {
     // Le cadre : un ton à peine plus marqué que le fond des pages, autour de l'en-tête et de la barre du bas.
     val cadre = lerp(p.base.compose, p.encre.compose, 0.05f)
     // Tablette ou téléphone couché : la navigation passe en barre latérale, le contenu garde toute la hauteur.
@@ -378,6 +419,15 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
                 composable(PARAMETRES_REVEIL) { EcranReveil(retour) }
             }
             BandeauMessage((alerte as? AlerteLecture.Message)?.texte, onFini = c.alertes::oublier, succes = (alerte as? AlerteLecture.Message)?.succes == true)
+            SnackbarHost(barreRetraits, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { donnees ->
+                Snackbar(
+                    donnees,
+                    shape = RoundedCornerShape(p.rayon.dp),
+                    containerColor = p.encre.compose,
+                    contentColor = p.base.compose,
+                    actionColor = p.base.compose,
+                )
+            }
             AnimatedVisibility(
                 visible = lecture.courant != null && !pleinePage && !clavier,
                 enter = fadeIn(tween(Mouvement.VOILE)) + expandVertically(tween(Mouvement.VOILE, easing = Mouvement.sortieDouce)),
@@ -439,6 +489,12 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
         )
     }
 }
+
+/** La version proposée, gardée dans l'état sauvegardé de l'activité (rotation). */
+private val SAUVEGARDE_VERSION = androidx.compose.runtime.saveable.Saver<com.moziik.app.donnees.compte.VersionDisponible?, ArrayList<String>>(
+    save = { v -> v?.let { arrayListOf(it.version, it.adresse, it.tailleMo?.toString().orEmpty()) } },
+    restore = { l -> if (l.size < 3) null else com.moziik.app.donnees.compte.VersionDisponible(l[0], l[1], l[2].toDoubleOrNull()) },
+)
 
 @Composable
 private fun BandeauHorsLigne(onMesTitres: () -> Unit) {

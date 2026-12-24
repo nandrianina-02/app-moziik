@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class PlaylistMienne(
     @SerialName("_id") val id: String,
-    val title: String,
+    val title: String = "",
     val description: String? = null,
     val coverUrl: String? = null,
     val songs: List<String> = emptyList(),

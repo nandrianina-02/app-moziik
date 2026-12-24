@@ -23,7 +23,7 @@ data class Bilan(
 @Serializable
 data class TitreDuBilan(
     @SerialName("_id") val id: String,
-    val title: String,
+    val title: String = "",
     val coverUrl: String? = null,
     val artist: ArtisteDuTitre? = null,
     val ecoutes: Int,
@@ -33,10 +33,10 @@ data class TitreDuBilan(
 data class ArtisteDuTitre(@SerialName("_id") val id: String? = null, val stageName: String? = null)
 
 @Serializable
-data class ArtisteDuBilan(@SerialName("_id") val id: String, val stageName: String, val coverUrl: String? = null, val ecoutes: Int)
+data class ArtisteDuBilan(@SerialName("_id") val id: String, val stageName: String = "", val coverUrl: String? = null, val ecoutes: Int = 0)
 
 @Serializable
-data class GenreDuBilan(val genre: String, val ecoutes: Int)
+data class GenreDuBilan(val genre: String = "", val ecoutes: Int = 0)
 
 @Serializable
 data class PremiereEcoute(@SerialName("_id") val id: String, val title: String, val coverUrl: String? = null, val date: String? = null)

@@ -36,13 +36,13 @@ data class LiensMembre(
 @Serializable
 data class PlaylistMembre(
     @SerialName("_id") val id: String,
-    val title: String,
+    val title: String = "",
     val coverUrl: String? = null,
     val songsCount: Int = 0,
 )
 
 @Serializable
-data class ArtisteDuMembre(@SerialName("_id") val id: String, val stageName: String, val verified: Boolean = false)
+data class ArtisteDuMembre(@SerialName("_id") val id: String, val stageName: String = "", val verified: Boolean = false)
 
 @Serializable
 data class ProfilMembre(

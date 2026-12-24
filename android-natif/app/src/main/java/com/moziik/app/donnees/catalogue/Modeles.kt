@@ -34,7 +34,9 @@ object ArtisteSouple : JsonTransformingSerializer<ArtisteCourt>(ArtisteCourt.ser
 @Serializable
 data class Titre(
     @SerialName("_id") val id: String,
-    val title: String,
+    // Par défaut partout où l'affichage tolère l'absence : un seul élément sans ce champ ferait
+    // échouer toute la liste qui le contient (JsonMoziik a coerceInputValues).
+    val title: String = "",
     @Serializable(with = ArtisteSouple::class) val artist: ArtisteCourt? = null,
     val coverUrl: String? = null,
     /** En secondes, parfois décimale. */
@@ -103,7 +105,7 @@ object AlbumSouple : JsonTransformingSerializer<AlbumDuTitre>(AlbumDuTitre.seria
 @Serializable
 data class AlbumCourt(
     @SerialName("_id") val id: String,
-    val title: String,
+    val title: String = "",
     val coverUrl: String? = null,
     val type: String? = null,
     @Serializable(with = ArtisteSouple::class) val artist: ArtisteCourt? = null,
@@ -119,7 +121,7 @@ data class AlbumCourt(
 @Serializable
 data class PlaylistCourte(
     @SerialName("_id") val id: String,
-    val title: String,
+    val title: String = "",
     val coverUrl: String? = null,
     val songsCount: Int? = null,
     @Serializable(with = ProprietaireSouple::class) val owner: Proprietaire? = null,
@@ -137,7 +139,7 @@ object ProprietaireSouple : JsonTransformingSerializer<Proprietaire>(Proprietair
 @Serializable
 data class ArtisteCarte(
     @SerialName("_id") val id: String,
-    val stageName: String,
+    val stageName: String = "",
     val verified: Boolean = false,
     val coverUrl: String? = null,
     val followersCount: Int? = null,
@@ -146,7 +148,7 @@ data class ArtisteCarte(
 @Serializable
 data class EvenementCourt(
     @SerialName("_id") val id: String,
-    val title: String,
+    val title: String = "",
     val coverUrl: String? = null,
     val date: String? = null,
     val location: String? = null,
@@ -183,22 +185,23 @@ data class Diapo(
 )
 
 @Serializable
-data class DiapoLibre(val title: String, val subtitle: String? = null, val coverUrl: String? = null, val href: String)
+data class DiapoLibre(val title: String = "", val subtitle: String? = null, val coverUrl: String? = null, val href: String = "")
 
 /** Une carte « Pour vous » : son lien est une ancre de l'accueil (#recommendations) ou une page du site. */
 @Serializable
 data class CartePourToi(
     @SerialName("_id") val id: String,
-    val title: String,
+    val title: String = "",
     val subtitle: String? = null,
     val badge: String? = null,
     val coverUrl: String? = null,
-    val linkHref: String,
+    /** Vide : la carte ne mène nulle part (cibleDe rend Inconnue). */
+    val linkHref: String = "",
 )
 
 /** Un élément d'une collection composée par l'administration. `_id` y vaut le lien : ne pas s'en servir comme identifiant. */
 @Serializable
-data class ElementCollection(val contentType: String, val title: String, val coverUrl: String? = null, val href: String)
+data class ElementCollection(val contentType: String, val title: String = "", val coverUrl: String? = null, val href: String = "")
 
 @Serializable
 data class SectionEvenements(val upcomingCount: Int = 0, val events: List<EvenementCourt> = emptyList())
@@ -300,12 +303,13 @@ data class ConfigurationSite(
 @Serializable
 data class Evenement(
     @SerialName("_id") val id: String,
-    val title: String,
+    val title: String = "",
     val coverUrl: String? = null,
     val description: String? = null,
     val location: String? = null,
     val city: String? = null,
-    val date: String,
+    /** Vide ou illisible : instant() rend null, l'évènement passe pour « à venir ». */
+    val date: String = "",
     val price: Double? = null,
     val ticketUrl: String? = null,
     val category: String? = null,

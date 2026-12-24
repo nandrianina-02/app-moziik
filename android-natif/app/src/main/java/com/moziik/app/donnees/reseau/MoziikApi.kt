@@ -436,12 +436,15 @@ interface MoziikApi {
 
     // Fonctions IA, chacune activable par l'administration (aiFeatures)
 
+    @ReponseLente
     @POST("api/ai/playlist")
     suspend fun composerPlaylist(@Body corps: DemandeIA, @Query("univers") univers: String?): ReponsePropositionPlaylist
 
+    @ReponseLente
     @POST("api/ai/search")
     suspend fun rechercheIA(@Body corps: DemandeIA): ResultatRechercheIA
 
+    @ReponseLente
     @POST("api/lyrics/translate")
     suspend fun traduire(@Body corps: Traduction): Traduite
 
@@ -449,6 +452,7 @@ interface MoziikApi {
     @GET("api/messagerie/assistant")
     suspend fun assistant(): FilAssistant
 
+    @ReponseLente
     @POST("api/messagerie/assistant")
     suspend fun demanderAssistant(@Body corps: DemandeIA, @Query("univers") univers: String?): EchangeAssistant
 
@@ -556,10 +560,11 @@ data class Jetons(val accessToken: String, val refreshToken: String, val user: U
 @Serializable
 data class UtilisateurCourt(
     val id: String,
-    val name: String,
-    val email: String,
+    // Par défaut : un champ manquant ne doit pas faire échouer la connexion ni la relecture de la session.
+    val name: String = "",
+    val email: String = "",
     val avatarUrl: String? = null,
-    val role: String,
+    val role: String = "user",
 )
 
 /** GET /api/me/profile (seuls les champs dont l'app se sert). */
@@ -569,11 +574,11 @@ data class Profil(val user: ProfilUtilisateur, val stats: Statistiques)
 @Serializable
 data class ProfilUtilisateur(
     val id: String,
-    val name: String,
+    val name: String = "",
     val username: String? = null,
-    val email: String,
+    val email: String = "",
     val avatarUrl: String? = null,
-    val role: String,
+    val role: String = "user",
     val emailVerified: Boolean = true,
     val hasPassword: Boolean = false,
     val hasGoogleAccount: Boolean = false,

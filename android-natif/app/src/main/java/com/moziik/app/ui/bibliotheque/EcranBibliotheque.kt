@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.moziik.app.ui.coquille.Destination
+import com.moziik.app.ui.coquille.RetoucheOnglet
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.Snackbar
@@ -268,6 +270,7 @@ fun EcranBibliotheque(onConnexion: () -> Unit) {
 
     // Changement d'onglet : le contenu arrive en fondu, glissé de 16 dp du côté de l'onglet choisi.
     val etatListe = rememberLazyListState()
+    RetoucheOnglet(Destination.MA_ZONE) { etatListe.animateScrollToItem(0) }
     val bascule = remember { Animatable(1f) }
     var sens by remember { mutableIntStateOf(1) }
     val dernier = remember { intArrayOf(onglet.ordinal) }

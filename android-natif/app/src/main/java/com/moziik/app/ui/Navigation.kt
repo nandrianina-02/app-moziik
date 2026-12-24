@@ -38,6 +38,8 @@ class Navigation(
     private val controleur: NavController,
     private val onRechercher: (String) -> Unit,
     private val onAvantNavigation: () -> Unit,
+    /** L'onglet Messages : c'est un onglet, pas une fiche, seule la coquille sait y mener. */
+    private val onMessages: () -> Unit,
 ) {
     fun album(id: String) = aller("album/$id")
     fun artiste(id: String) = aller("artiste/$id")
@@ -59,6 +61,10 @@ class Navigation(
     fun blend(username: String) = aller("blend/${Uri.encode(username)}")
     /** L'écran Abonnement de l'onglet Compte : là où mène une fonction réservée à Premium. */
     fun abonnement() = aller("compte/abonnement")
+    fun messages() {
+        onAvantNavigation()
+        onMessages()
+    }
     fun rechercher(terme: String) {
         onAvantNavigation()
         onRechercher(terme)
@@ -80,6 +86,7 @@ class Navigation(
             is Cible.DeMembre -> membre(cible.username)
             is Cible.DeBlend -> blend(cible.username)
             Cible.Amis -> amis()
+            is Cible.Messages -> cible.conversation?.let { conversation(it) } ?: messages()
             else -> return false
         }
         return true

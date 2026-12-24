@@ -36,13 +36,13 @@ data class ResumeArtiste(
 data class JourEcoutes(val jour: String, val ecoutes: Int)
 
 @Serializable
-data class TitreEcoute(@SerialName("_id") val id: String, val title: String, val coverUrl: String? = null, val ecoutes: Int)
+data class TitreEcoute(@SerialName("_id") val id: String, val title: String = "", val coverUrl: String? = null, val ecoutes: Int = 0)
 
 @Serializable
-data class PaysEcoutes(val code: String, val ecoutes: Int)
+data class PaysEcoutes(val code: String = "", val ecoutes: Int = 0)
 
 @Serializable
-data class AppareilEcoutes(val nom: String, val ecoutes: Int)
+data class AppareilEcoutes(val nom: String = "", val ecoutes: Int = 0)
 
 /** Les périodes proposées, comme sur le tableau de bord artiste du site. */
 val PERIODES_ARTISTE = listOf(7, 30, 90)

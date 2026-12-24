@@ -103,8 +103,13 @@ private fun CorpsTitre(donnees: DonneesTitre, onRetour: () -> Unit) {
     var aimeParLaPersonne by remember(titre.id) { mutableStateOf(false) }
     // Un second appui pendant l'envoi enverrait une seconde bascule, qui pouvait se croiser avec la première.
     var envoiAime by remember(titre.id) { mutableStateOf(false) }
+    // Les gestes J'aime faits sur la fiche : l'état lu au site ne doit pas écraser un geste
+    // fait pendant sa lecture (appui rapide à l'ouverture), plus récent que lui.
+    val gestesAime = remember(titre.id) { intArrayOf(0) }
     LaunchedEffect(titre.id, connecte) {
-        aime = connecte && appel { c.reseau.api.aime(titre.id).liked }.getOrDefault(false)
+        val depart = gestesAime[0]
+        val lu = connecte && appel { c.reseau.api.aime(titre.id).liked }.getOrDefault(false)
+        if (gestesAime[0] == depart && !envoiAime) aime = lu
     }
 
     val liste = rememberLazyListState()
@@ -137,6 +142,7 @@ private fun CorpsTitre(donnees: DonneesTitre, onRetour: () -> Unit) {
                             return@BoutonFiche
                         }
                         if (envoiAime) return@BoutonFiche
+                        gestesAime[0]++
                         val avant = aime
                         aime = !avant
                         aimeParLaPersonne = true

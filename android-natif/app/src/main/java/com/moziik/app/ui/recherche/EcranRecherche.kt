@@ -24,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.moziik.app.ui.coquille.Destination
+import com.moziik.app.ui.coquille.RetoucheOnglet
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -127,6 +129,7 @@ fun EcranRecherche(termeDemande: String?, onTermeConsomme: () -> Unit) {
     }
 
     val liste = rememberLazyListState()
+    RetoucheOnglet(Destination.RECHERCHE) { liste.animateScrollToItem(0) }
     // Faire défiler les résultats range le clavier : il cachait la moitié de l'écran.
     LaunchedEffect(liste) {
         snapshotFlow { liste.isScrollInProgress }.collect { if (it) clavier?.hide() }

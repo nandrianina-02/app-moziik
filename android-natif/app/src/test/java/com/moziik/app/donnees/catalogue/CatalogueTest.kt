@@ -36,6 +36,12 @@ class CatalogueTest {
         assertEquals(Cible.Externe("https://www.facebook.com/moziik"), cibleDe("https://www.facebook.com/moziik", site))
         assertEquals(Cible.Inconnue, cibleDe("/admin/titres", site))
         assertEquals(Cible.Inconnue, cibleDe("/son/pas-un-id", site))
+        // Une notification de message ouvre la conversation, ou la liste des messages.
+        assertEquals(Cible.Messages(id), cibleDe("/messages?c=$id", site))
+        assertEquals(Cible.Messages(id), cibleDe("/messages/$id", site))
+        assertEquals(Cible.Messages(null), cibleDe("/messages", site))
+        assertEquals(Cible.Messages(null), cibleDe("/messages?c=pas-un-id", site))
+        assertEquals(Cible.Inconnue, cibleDe("/messages/$id/autre", site))
     }
 
     /** Extrait réel de /api/homepage : formes de `data` différentes selon la clé. */

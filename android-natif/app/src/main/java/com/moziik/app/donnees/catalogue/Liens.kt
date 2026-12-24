@@ -25,6 +25,11 @@ sealed interface Cible {
     data class DeMembre(val username: String) : Cible
     data class DeBlend(val username: String) : Cible
     data object Amis : Cible
+    /**
+     * La messagerie : une conversation (`/messages?c=<id>`, forme des notifications de
+     * message du site, ou `/messages/<id>`), ou la liste des conversations si `conversation` est null.
+     */
+    data class Messages(val conversation: String?) : Cible
     /** `#recommendations` : une section de l'accueil. */
     data class Ancre(val cle: String) : Cible
     data class Externe(val adresse: String) : Cible
@@ -69,6 +74,11 @@ fun cibleDe(lien: String, site: String): Cible {
         "membre" -> segments.getOrNull(1)?.takeIf { segments.size == 2 }?.let { Cible.DeMembre(it) }
         "blend" -> segments.getOrNull(1)?.takeIf { segments.size == 2 }?.let { Cible.DeBlend(it) }
         "amis" -> Cible.Amis.takeIf { segments.size == 1 }
+        // Un identifiant de conversation illisible mène à la liste plutôt qu'à un écran vide.
+        "messages" -> when (segments.size) {
+            1 -> Cible.Messages(parametres["c"]?.takeIf { OBJECT_ID.matches(it) })
+            else -> id?.let { Cible.Messages(it) }
+        }
         else -> null
     } ?: Cible.Inconnue
 }

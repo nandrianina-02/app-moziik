@@ -29,6 +29,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.moziik.app.ui.coquille.Destination
+import com.moziik.app.ui.coquille.RetoucheOnglet
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -163,6 +166,8 @@ fun EcranAccueil() {
     // ne dépendent pas du filtre, restent immobiles.
     val changement = rememberChangementFiltre(filtre)
     val rafraichissement = rememberPullToRefreshState()
+    val liste = rememberLazyListState()
+    RetoucheOnglet(Destination.ACCUEIL) { liste.animateScrollToItem(0) }
     PullToRefreshBox(
         isRefreshing = etat.chargement && !etat.vide,
         onRefresh = modele::charger,
@@ -172,7 +177,7 @@ fun EcranAccueil() {
             IndicateurActualisation(rafraichissement, actif = etat.chargement && !etat.vide, modifier = Modifier.align(Alignment.TopCenter))
         },
     ) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = liste, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
             item(key = "entete") { EnTeteSalutation(prenom, filtre) { filtre = it } }
             if (etat.reprise) {
                 item(key = "reprise") { MentionReprise() }

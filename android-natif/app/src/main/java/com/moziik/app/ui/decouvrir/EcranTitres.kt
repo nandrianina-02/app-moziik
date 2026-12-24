@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -36,6 +37,7 @@ import com.moziik.app.theme.Texte
 import com.moziik.app.theme.compose
 import com.moziik.app.ui.composants.CarteTitre
 import com.moziik.app.ui.composants.Egaliseur
+import com.moziik.app.ui.composants.LienTexte
 import com.moziik.app.ui.composants.MessageErreur
 import com.moziik.app.ui.composants.Puce
 import com.moziik.app.ui.conteneur
@@ -125,13 +127,16 @@ fun EcranTitres(genre: String?, onRetour: () -> Unit) {
     val grille = rememberLazyGridState()
     val source = etat.genre?.let { "Découvrir · $it" } ?: "Découvrir"
 
-    // Six vignettes avant la fin, la page suivante est demandée.
+    // Six vignettes avant la fin, la page suivante est demandée. Le nombre d'éléments compte aussi :
+    // une page qui n'ajoute presque rien (titres non publiés écartés) ne déplace pas la dernière
+    // vignette visible, et la suite n'était alors plus jamais demandée.
     LaunchedEffect(grille) {
-        snapshotFlow { grille.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+        snapshotFlow { (grille.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) to grille.layoutInfo.totalItemsCount }
             .distinctUntilChanged()
-            .filter { it >= grille.layoutInfo.totalItemsCount - 6 }
+            .filter { (derniere, total) -> derniere >= total - 6 }
             .collect { modele.suite() }
     }
+    val portee = rememberCoroutineScope()
 
     // La grille n'a pas d'en-tête collant : la barre et les genres sont posés au-dessus, et restent en place.
     val defile by remember(grille) { derivedStateOf { grille.firstVisibleItemIndex > 0 || grille.firstVisibleItemScrollOffset > 0 } }
@@ -146,7 +151,14 @@ fun EcranTitres(genre: String?, onRetour: () -> Unit) {
             val choix = listOf("Tous") + genres
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(choix) { i, g ->
-                    Puce(g, if (i == 0) etat.genre == null else etat.genre == g) { modele.choisir(if (i == 0) null else g) }
+                    Puce(g, if (i == 0) etat.genre == null else etat.genre == g) {
+                        val voulu = if (i == 0) null else g
+                        if (voulu != etat.genre) {
+                            modele.choisir(voulu)
+                            // La liste repart de zéro : on la reprend en haut, pas au milieu d'une grille vidée.
+                            portee.launch { grille.scrollToItem(0) }
+                        }
+                    }
                 }
             }
         }
@@ -174,7 +186,11 @@ fun EcranTitres(genre: String?, onRetour: () -> Unit) {
         item(key = "pied", span = { GridItemSpan(maxLineSpan) }) {
             Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
                 when {
-                    etat.erreur != null -> MessageErreur(etat.erreur)
+                    etat.erreur != null -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        MessageErreur(etat.erreur)
+                        // Sans titre affiché, aucun défilement ne redemandait la page : il faut un geste pour relancer.
+                        LienTexte("Réessayer", modele::suite, Modifier.padding(top = 6.dp))
+                    }
                     etat.chargement -> Egaliseur(hauteur = 18.dp)
                     etat.titres.isEmpty() -> Text("Aucun titre pour ce genre.", style = Texte.corps, color = p.encreAttenuee.compose, textAlign = TextAlign.Center)
                     !etat.encore -> Text("Tu as tout écouté — plus rien à charger.", style = Texte.secondaire, color = p.encreAttenuee.compose)

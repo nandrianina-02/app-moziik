@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
 package com.moziik.app.ui.selections
 
 import com.moziik.app.ui.composants.entree
@@ -28,7 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -67,7 +69,9 @@ import com.moziik.app.ui.fiches.dureeTotale
 import com.moziik.app.ui.fiches.nombre
 import com.moziik.app.ui.menus.LocalMenus
 import com.moziik.app.ui.navigation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import com.moziik.app.ui.composants.rememberMemoire
 
 /*
  * Les sélections personnelles du site (Mix du jour, Découvertes de la
@@ -157,10 +161,21 @@ fun RangeeSelections(modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val session by c.session.etat.collectAsStateWithLifecycle()
     val connecte = session is EtatSession.Connecte
-    val selections by produceState<List<SelectionPerso>?>(null, connecte) {
-        value = runCatching { c.catalogue.selections() }.getOrNull()
+    // Gardées tant que l'accueil reste dans la pile, puis relues : sinon la rangée disparaissait au
+    // retour d'une fiche le temps de la relecture, et l'accueil sautait à sa réapparition.
+    val memoire = rememberMemoire<Pair<Boolean, List<SelectionPerso>>?>("selections") { null }
+    LaunchedEffect(connecte) {
+        val lues = try {
+            c.catalogue.selections()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        // Une relecture qui échoue garde la rangée déjà affichée.
+        if (lues != null) memoire.value = connecte to lues
     }
-    val liste = selections?.takeIf { it.isNotEmpty() } ?: return
+    val liste = memoire.value?.takeIf { it.first == connecte }?.second?.takeIf { it.isNotEmpty() } ?: return
     val nom = (session as? EtatSession.Connecte)?.utilisateur?.name
 
     Column(modifier) {
@@ -193,8 +208,12 @@ private fun CarteSelection(s: SelectionPerso, personnel: Boolean) {
                         chargement = true
                         portee.launch {
                             runCatching { c.catalogue.selection(s.cle) }
-                                .onSuccess { d -> if (d.titres.isNotEmpty()) c.lecteur.lire(d.titres, 0, s.titre) }
-                                .onFailure { c.alertes.signaler(AlerteLecture.Message("La sélection n'a pas pu être chargée.")) }
+                                .onSuccess { d ->
+                                    // Un appui qui ne lance rien doit le dire, comme la fiche d'une sélection vide.
+                                    if (d.titres.isNotEmpty()) c.lecteur.lire(d.titres, 0, s.titre)
+                                    else c.alertes.signaler(AlerteLecture.Message("Cette sélection est vide pour le moment."))
+                                }
+                                .onFailure { if (it !is CancellationException) c.alertes.signaler(AlerteLecture.Message("La sélection n'a pas pu être chargée.")) }
                             chargement = false
                         }
                     },
@@ -230,7 +249,8 @@ private fun CorpsSelection(detail: DetailSelection, onRetour: () -> Unit) {
     val liste = rememberLazyListState()
 
     LazyColumn(Modifier.fillMaxSize(), state = liste, contentPadding = PaddingValues(bottom = 32.dp)) {
-        item(key = "retour") { BarreCollante(onRetour, s.titre, liste) }
+        // Collante comme sur les autres fiches : la barre de retour et le titre restent en haut au défilement.
+        stickyHeader(key = "retour") { BarreCollante(onRetour, s.titre, liste) }
         item(key = "entete") {
             EnTeteFiche(
                 pochette = null,
@@ -247,7 +267,13 @@ private fun CorpsSelection(detail: DetailSelection, onRetour: () -> Unit) {
                 }
             }
         }
-        if (titres.isNotEmpty()) item(key = "titres") { SectionFiche("Titres") {} }
+        if (titres.isNotEmpty()) {
+            item(key = "titres") { SectionFiche("Titres") {} }
+        } else {
+            item(key = "vide") {
+                Text("Cette sélection est vide pour le moment.", style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.padding(16.dp))
+            }
+        }
         itemsIndexed(titres, key = { i, t -> "titre-$i-${t.id}" }) { i, titre ->
             LigneTitre(
                 titre, i + 1, titre.id == lecture.courant?.id, lecture.enLecture,

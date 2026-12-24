@@ -45,8 +45,11 @@ fun cibleDe(lien: String, site: String): Cible {
         else -> return Cible.Inconnue
     }
     val (route, requete) = chemin.substringBefore('#').let { it.substringBefore('?') to it.substringAfter('?', "") }
+    // Un « % » isolé (« ?q=100% ») fait lever URLDecoder : la valeur est alors gardée telle quelle,
+    // plutôt que de faire tomber l'écran qui suit le lien.
     val parametres = requete.split('&').filter { '=' in it }.associate {
-        it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8")
+        val brut = it.substringAfter('=')
+        it.substringBefore('=') to (runCatching { URLDecoder.decode(brut, "UTF-8") }.getOrNull() ?: brut)
     }
     val segments = route.trim('/').split('/').filter { it.isNotEmpty() }
     val id = segments.getOrNull(1)?.takeIf { OBJECT_ID.matches(it) && segments.size == 2 }

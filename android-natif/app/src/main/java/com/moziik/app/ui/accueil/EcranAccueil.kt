@@ -36,7 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,6 +51,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import com.moziik.app.ui.fiches.changementFiltre
+import com.moziik.app.ui.fiches.rememberChangementFiltre
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -156,6 +159,9 @@ fun EcranAccueil() {
         }
     }
 
+    // Changer de filtre fait se poser le contenu en fondu (comme Finday) ; l'en-tête et l'accès rapide, qui
+    // ne dépendent pas du filtre, restent immobiles.
+    val changement = rememberChangementFiltre(filtre)
     val rafraichissement = rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = etat.chargement && !etat.vide,
@@ -163,13 +169,7 @@ fun EcranAccueil() {
         state = rafraichissement,
         modifier = Modifier.fillMaxSize(),
         indicator = {
-            PullToRefreshDefaults.Indicator(
-                state = rafraichissement,
-                isRefreshing = etat.chargement && !etat.vide,
-                containerColor = p.surface.compose,
-                color = p.accent.compose,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
+            IndicateurActualisation(rafraichissement, actif = etat.chargement && !etat.vide, modifier = Modifier.align(Alignment.TopCenter))
         },
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
@@ -196,26 +196,66 @@ fun EcranAccueil() {
                         nouveautes = etat.sections.filterIsInstance<Section.Titres>().firstOrNull { it.cle == "new_releases" }?.titres.orEmpty(),
                         lancement = lancement,
                         suivre = suivre,
-                        modifier = Modifier.apparitionUneFois("banniere", 0, vus),
+                        modifier = Modifier.changementFiltre(changement).apparitionUneFois("banniere", 0, vus),
                     )
                 }
             }
             if (!etat.vide) {
                 // Mix du jour, Découvertes de la semaine, Radar des sorties : composés par le site.
                 if (filtre == FiltreAccueil.TOUT || filtre == FiltreAccueil.PLAYLISTS) {
-                    item(key = "selections") { RangeeSelections(Modifier.padding(top = 28.dp).apparitionUneFois("selections", 2, vus)) }
+                    item(key = "selections") { RangeeSelections(Modifier.changementFiltre(changement).padding(top = 28.dp).apparitionUneFois("selections", 2, vus)) }
                 }
             }
-            val affichees = SectionsAuto.entrelacer(etat.sections, etat.auto).filter { filtre.garde(it) }
-            affichees.forEachIndexed { rang, section ->
-                item(key = "section-$rang-${section.cle}") {
+            // La clé d'une section ne dépend pas de sa place : les sections composées par l'app arrivent
+            // après celles du site et s'intercalent, ce qui décalait les rangs ; chaque section décalée
+            // était alors prise pour une nouvelle et rejouait son entrée. Une clé qui revient (plusieurs
+            // collections) est numérotée dans l'ordre de ses apparitions.
+            val occurrences = HashMap<String, Int>()
+            val affichees = SectionsAuto.entrelacer(etat.sections, etat.auto)
+                .map { s ->
+                    val n = (occurrences[s.cle] ?: 0) + 1
+                    occurrences[s.cle] = n
+                    "${s.cle}-$n" to s
+                }
+                .filter { (_, s) -> filtre.garde(s) }
+            affichees.forEachIndexed { rang, (cle, section) ->
+                item(key = "section-$cle") {
                     // Une colonne : l'en-tête et le contenu d'une section se suivent (une boîte les superposait).
-                    Column(Modifier.padding(top = 32.dp).apparitionUneFois("section-$rang-${section.cle}", minOf(rang + 2, 6), vus)) {
+                    Column(Modifier.changementFiltre(changement).padding(top = 32.dp).apparitionUneFois("section-$cle", minOf(rang + 2, 6), vus)) {
                         BlocSection(section, lecture, lancement, suivre)
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * L'indicateur du tirer-pour-actualiser : le logo Moziik dans une pastille, qui descend avec le
+ * doigt puis s'écrit en boucle le temps du rechargement, à la place de la roue générique de
+ * Material (le chargement de l'app est partout le logo animé).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun IndicateurActualisation(etat: PullToRefreshState, actif: Boolean, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val tire = etat.distanceFraction
+    if (!actif && tire <= 0f) return
+    Box(
+        modifier
+            .padding(top = 12.dp)
+            .graphicsLayer {
+                val f = if (actif) 1f else tire.coerceIn(0f, 1f)
+                alpha = f
+                translationY = (f - 1f) * 32.dp.toPx()
+            }
+            .clip(CircleShape)
+            .background(p.surface.compose)
+            .border(BorderStroke(1.dp, p.bordure.compose), CircleShape)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        LogoMoziik(hauteur = 14.dp, boucle = actif)
     }
 }
 
@@ -323,6 +363,15 @@ private fun DiapoBanniere(diapo: Diapo, nouveautes: List<Titre>, lancement: Lanc
     }
     val nav = navigation()
     val menus = LocalMenus.current
+    // La clé de lancement de cette diapositive : seule celle qu'on a touchée montre le chargement.
+    val cleAction = when {
+        diapo.song != null -> null
+        diapo.album != null -> "diapo-${diapo.album.id}"
+        diapo.artist != null -> "diapo-${diapo.artist.id}"
+        diapo.playlist != null -> "diapo-${diapo.playlist.id}"
+        diapo.custom != null -> "diapo-${diapo.custom.href}"
+        else -> null
+    }
     val fiche: (() -> Unit)? = when {
         diapo.song != null -> ({ nav.titre(diapo.song.id) })
         diapo.album != null -> ({ nav.album(diapo.album.id) })
@@ -366,7 +415,7 @@ private fun DiapoBanniere(diapo: Diapo, nouveautes: List<Titre>, lancement: Lanc
             }
             if (action != null) {
                 Spacer(Modifier.height(16.dp))
-                val chargement = lancement.enCours?.startsWith("diapo-") == true
+                val chargement = cleAction != null && lancement.enCours == cleAction
                 Row(
                     Modifier
                         .clip(CircleShape)

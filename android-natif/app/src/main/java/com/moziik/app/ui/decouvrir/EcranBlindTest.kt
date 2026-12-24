@@ -78,6 +78,8 @@ import com.moziik.app.ui.composants.Egaliseur
 import com.moziik.app.ui.composants.Icone
 import com.moziik.app.ui.composants.Pochette
 import com.moziik.app.ui.composants.apparition
+import com.moziik.app.ui.composants.apparitionUneFois
+import com.moziik.app.ui.composants.rememberVus
 import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.fiches.BarreRetour
 import com.moziik.app.ui.partager
@@ -116,6 +118,8 @@ fun EcranBlindTest(onRetour: () -> Unit, onConnexion: () -> Unit) {
     var erreur by remember { mutableStateOf<String?>(null) }
     val preferences = remember { contexte.getSharedPreferences("blind-test", Context.MODE_PRIVATE) }
     var record by remember { mutableIntStateOf(preferences.getInt("record", 0)) }
+    // Battu pendant cette partie : égaler l'ancien record ne s'affiche plus comme un nouveau.
+    var nouveauRecord by remember { mutableStateOf(false) }
 
     // Un lecteur à part, branché comme celui de l'écoute : /api/stream est résolu avec le jeton du
     // compte, puis le fichier est lu sans lui, chez l'hébergeur.
@@ -130,7 +134,9 @@ fun EcranBlindTest(onRetour: () -> Unit, onConnexion: () -> Unit) {
     }
     DisposableEffect(Unit) { onDispose { extraits.release() } }
 
-    val lancer: () -> Unit = {
+    val lancer: () -> Unit = lancer@{
+        // « Jouer » reste touchable pendant le fondu de sortie : un second appui préparait une seconde partie.
+        if (etape == EtapeJeu.Chargement) return@lancer
         etape = EtapeJeu.Chargement
         erreur = null
         // La musique en cours s'arrête le temps du jeu.
@@ -143,6 +149,7 @@ fun EcranBlindTest(onRetour: () -> Unit, onConnexion: () -> Unit) {
                     score = 0
                     serie = 0
                     justes = 0
+                    nouveauRecord = false
                     if (partie.isEmpty()) {
                         erreur = "Pas assez de titres pour une partie."
                         etape = EtapeJeu.Regles
@@ -198,13 +205,14 @@ fun EcranBlindTest(onRetour: () -> Unit, onConnexion: () -> Unit) {
                         } else {
                             if (score > record) {
                                 record = score
+                                nouveauRecord = true
                                 preferences.edit().putInt("record", score).apply()
                             }
                             etape = EtapeJeu.Fin
                         }
                     },
                 )
-                EtapeJeu.Fin -> Fin(score, justes, partie.size, record, onRejouer = lancer, onPartager = {
+                EtapeJeu.Fin -> Fin(score, justes, partie.size, record, nouveauRecord, onRejouer = lancer, onPartager = {
                     partager(contexte, "", "J'ai fait $score points au blind test Moziik ($justes bonnes réponses sur ${partie.size}). À toi de jouer !")
                 })
             }
@@ -215,24 +223,26 @@ fun EcranBlindTest(onRetour: () -> Unit, onConnexion: () -> Unit) {
 @Composable
 private fun Regles(record: Int, erreur: String?, connecte: Boolean, onJouer: () -> Unit, onConnexion: () -> Unit) {
     val p = LocalPalette.current
+    // Les entrées jouées sont gardées : revenir sur le jeu (après la connexion, par exemple) ne les rejoue pas.
+    val vus = rememberVus()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)) {
-        Box(Modifier.size(64.dp).clip(CircleShape).background(p.accent.compose).apparition(0), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(64.dp).clip(CircleShape).background(p.accent.compose).apparitionUneFois("icone", 0, vus), contentAlignment = Alignment.Center) {
             Icone(R.drawable.lucide_gamepad_2, description = null, teinte = p.base.compose, taille = 30.dp)
         }
         Spacer(Modifier.height(20.dp))
-        Text("Blind test", style = Texte.titreFiche.copy(fontSize = 30.sp, lineHeight = 36.sp), color = p.encre.compose, modifier = Modifier.apparition(1))
+        Text("Blind test", style = Texte.titreFiche.copy(fontSize = 30.sp, lineHeight = 36.sp), color = p.encre.compose, modifier = Modifier.apparitionUneFois("titre", 1, vus))
         Spacer(Modifier.height(8.dp))
         Text(
             "Dix extraits de dix secondes. Trouvez le titre parmi quatre propositions : plus vous répondez vite, plus vous marquez, et les bonnes réponses d'affilée rapportent un bonus.",
-            style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.apparition(2),
+            style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.apparitionUneFois("regles", 2, vus),
         )
         if (record > 0) {
-            Text("Votre record : $record points", style = Texte.corpsFort, color = p.accent.compose, modifier = Modifier.padding(top = 16.dp).apparition(3))
+            Text("Votre record : $record points", style = Texte.corpsFort, color = p.accent.compose, modifier = Modifier.padding(top = 16.dp).apparitionUneFois("record", 3, vus))
         }
         erreur?.let { Text(it, style = Texte.secondaire, color = p.danger.compose, modifier = Modifier.padding(top = 12.dp)) }
         Spacer(Modifier.height(28.dp))
         if (connecte) {
-            BoutonPrincipal("Jouer", onJouer, Modifier.apparition(4))
+            BoutonPrincipal("Jouer", onJouer, Modifier.apparitionUneFois("jouer", 4, vus))
         } else {
             Text("Connectez-vous pour jouer : les extraits utilisent votre compte.", style = Texte.corps, color = p.encreAttenuee.compose)
             Spacer(Modifier.height(12.dp))
@@ -380,13 +390,13 @@ private fun MancheEnCours(
 }
 
 @Composable
-private fun Fin(score: Int, justes: Int, total: Int, record: Int, onRejouer: () -> Unit, onPartager: () -> Unit) {
+private fun Fin(score: Int, justes: Int, total: Int, record: Int, nouveauRecord: Boolean, onRejouer: () -> Unit, onPartager: () -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)) {
         Text("PARTIE TERMINÉE", style = Texte.surtitre, color = p.encreAttenuee.compose, modifier = Modifier.apparition(0))
         Text("$score", style = Texte.titreFiche.copy(fontSize = 64.sp, lineHeight = 68.sp), color = p.encre.compose, modifier = Modifier.apparition(1))
         Text("points · $justes bonnes réponses sur $total", style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.apparition(2))
-        if (score >= record && score > 0) {
+        if (nouveauRecord) {
             Text("Nouveau record", style = Texte.corpsFort, color = p.accent.compose, modifier = Modifier.padding(top = 10.dp).apparition(3))
         } else if (record > 0) {
             Text("Record : $record points", style = Texte.secondaire, color = p.encreAttenuee.compose, modifier = Modifier.padding(top = 10.dp).apparition(3))

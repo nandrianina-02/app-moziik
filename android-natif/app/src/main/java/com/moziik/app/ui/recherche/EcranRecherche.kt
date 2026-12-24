@@ -68,6 +68,7 @@ import com.moziik.app.ui.composants.CarteCollection
 import com.moziik.app.ui.composants.Egaliseur
 import com.moziik.app.ui.composants.EnTeteSection
 import com.moziik.app.ui.composants.Icone
+import com.moziik.app.ui.composants.LienTexte
 import com.moziik.app.ui.composants.LigneTitre
 import com.moziik.app.ui.composants.MessageErreur
 import com.moziik.app.ui.composants.Pochette
@@ -75,6 +76,8 @@ import com.moziik.app.ui.composants.Puce
 import com.moziik.app.ui.composants.apparitionUneFois
 import com.moziik.app.ui.composants.pressable
 import com.moziik.app.ui.Navigation
+import com.moziik.app.ui.fiches.changementFiltre
+import com.moziik.app.ui.fiches.rememberChangementFiltre
 import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.menus.LocalMenus
 import com.moziik.app.ui.navigation
@@ -130,6 +133,10 @@ fun EcranRecherche(termeDemande: String?, onTermeConsomme: () -> Unit) {
     }
     val vus = com.moziik.app.ui.composants.rememberVus()
     val actif = terme.trim().length >= 2
+    // Le fondu suit le filtre des résultats affichés : il joue quand ceux du nouveau filtre arrivent.
+    val changement = rememberChangementFiltre(etat.resultats?.let { etat.type })
+    // Le terme des résultats à l'écran : pendant la frappe, ce sont encore ceux de la recherche d'avant.
+    val termeAffiche = etat.terme
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
@@ -156,12 +163,20 @@ fun EcranRecherche(termeDemande: String?, onTermeConsomme: () -> Unit) {
             Spacer(Modifier.height(16.dp))
         }
 
-        LazyColumn(Modifier.fillMaxSize(), state = liste, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
+        LazyColumn(Modifier.fillMaxSize().changementFiltre(changement), state = liste, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp)) {
             if (!actif) {
                 etatParDefaut(recentes, populaires, lecture, lancement, modele::saisir, c.historiqueRecherche::retirer, c.historiqueRecherche::effacer)
                 return@LazyColumn
             }
-            etat.erreur?.let { message -> item(key = "erreur") { MessageErreur(message, Modifier.padding(bottom = 16.dp)) } }
+            etat.erreur?.let { message ->
+                item(key = "erreur") {
+                    Column(Modifier.padding(bottom = 16.dp)) {
+                        MessageErreur(message)
+                        // Sans résultats à l'écran, rien d'autre ne permettait de relancer la même recherche.
+                        if (etat.resultats == null && !etat.chargement) LienTexte("Réessayer", modele::reessayer, Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
             etat.locaux?.let { locaux ->
                 item(key = "locaux-titre") {
                     EnTeteSection("Dans tes téléchargements", "Sans réseau, la recherche se fait sur ce téléphone.")
@@ -180,10 +195,11 @@ fun EcranRecherche(termeDemande: String?, onTermeConsomme: () -> Unit) {
                 return@LazyColumn
             }
             if (rechercheIA != EtatRechercheIA.Aucune) {
-                item(key = "recherche-ia") { BlocRechercheIA(rechercheIA, lecture, lancement, terme.trim(), modele::chercherParDescription) }
+                item(key = "recherche-ia") { BlocRechercheIA(rechercheIA, lecture, lancement, termeAffiche, modele::chercherParDescription) }
             }
             if (resultats.vide) {
-                item(key = "vide") { AucunResultat(terme.trim()) }
+                // Pendant la recherche suivante, « Aucun résultat » parlerait d'un terme pas encore cherché.
+                if (!etat.chargement) item(key = "vide") { AucunResultat(termeAffiche) }
                 return@LazyColumn
             }
             if (resultats.approximatif) {
@@ -203,7 +219,7 @@ fun EcranRecherche(termeDemande: String?, onTermeConsomme: () -> Unit) {
                     }
                 }
             }
-            val source = "« ${terme.trim()} »"
+            val source = "« $termeAffiche »"
             // Des raccourcis vers ce qu'on cherchait, avant le détail : on ouvre d'un geste.
             val suggestions = suggestionsDe(resultats)
             if (suggestions.size > 1) {
@@ -215,7 +231,7 @@ fun EcranRecherche(termeDemande: String?, onTermeConsomme: () -> Unit) {
             }
             resultats.meilleur?.let { meilleur ->
                 item(key = "meilleur") {
-                    Column(Modifier.padding(bottom = 28.dp).apparitionUneFois("meilleur-${terme.trim()}", 0, vus)) {
+                    Column(Modifier.padding(bottom = 28.dp).apparitionUneFois("meilleur-$termeAffiche", 0, vus)) {
                         EnTeteSection("Meilleur résultat")
                         MeilleurResultat(meilleur, lancement, source)
                     }
@@ -223,14 +239,16 @@ fun EcranRecherche(termeDemande: String?, onTermeConsomme: () -> Unit) {
             }
             resultats.sections.forEachIndexed { rang, section ->
                 item(key = "section-${section.cle}") {
-                    Column(Modifier.padding(bottom = 28.dp).apparitionUneFois("${terme.trim()}-$type-${section.cle}", minOf(rang + 1, 6), vus)) {
+                    // Sans le filtre dans la clé : une section déjà vue sous « Tout » ne rejoue pas son
+                    // entrée quand on filtre, le fondu du changement de filtre suffit.
+                    Column(Modifier.padding(bottom = 28.dp).apparitionUneFois("$termeAffiche-${section.cle}", minOf(rang + 1, 6), vus)) {
                         EnTeteSection(section.titre, "${section.total} résultat${if (section.total > 1) "s" else ""}")
-                        BlocResultats(section, type != TypeRecherche.TOUT, lecture, lancement, source)
+                        BlocResultats(section, etat.type != TypeRecherche.TOUT, lecture, lancement, source)
                     }
                 }
             }
             val chargees = resultats.sections.sumOf { it.resultats.size }
-            if (type != TypeRecherche.TOUT && chargees < resultats.sections.sumOf { it.total }) {
+            if (etat.type != TypeRecherche.TOUT && chargees < resultats.sections.sumOf { it.total }) {
                 item(key = "suite") {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Row(

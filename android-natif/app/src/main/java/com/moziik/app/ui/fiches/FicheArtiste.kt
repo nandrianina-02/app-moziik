@@ -52,6 +52,7 @@ import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.menus.LocalMenus
 import com.moziik.app.ui.navigation
 import com.moziik.app.ui.partager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -99,8 +100,9 @@ private fun CorpsArtiste(donnees: DonneesArtiste, onRetour: () -> Unit) {
     val tous = remember(r) { titresDeLArtiste(r) }
     var deplie by rememberSaveable { mutableStateOf(false) }
     val affiches = if (deplie) tous else tous.take(TITRES_REPLIES)
-    var suivi by remember(donnees) { mutableStateOf(donnees.suivi) }
-    var abonnes by remember(donnees) { mutableIntStateOf(artiste.followersCount) }
+    // Gardés au retour : ouvrir un album puis revenir ne doit pas ramener « Suivre » après un abonnement.
+    var suivi by rememberSaveable(donnees) { mutableStateOf(donnees.suivi) }
+    var abonnes by rememberSaveable(donnees) { mutableIntStateOf(artiste.followersCount) }
     var bascule by remember { mutableStateOf(false) }
     var radio by remember { mutableStateOf(false) }
 
@@ -125,6 +127,8 @@ private fun CorpsArtiste(donnees: DonneesArtiste, onRetour: () -> Unit) {
                     if (suivi) "Abonné" else "Suivre",
                     actif = suivi,
                     chargement = bascule,
+                    // L'état lu au chargement ne change que par ce bouton : il pulse quand on s'abonne.
+                    pulser = suivi,
                     onClick = {
                         if (session !is EtatSession.Connecte) {
                             c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour suivre un artiste."))
@@ -136,7 +140,8 @@ private fun CorpsArtiste(donnees: DonneesArtiste, onRetour: () -> Unit) {
                                         suivi = it.following
                                         abonnes = it.followersCount
                                     }
-                                    .onFailure { c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
+                                    // Quitter la fiche pendant l'envoi annule la requête : ce n'est pas une erreur à signaler.
+                                    .onFailure { if (it !is CancellationException) c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
                                 bascule = false
                             }
                         }
@@ -154,7 +159,7 @@ private fun CorpsArtiste(donnees: DonneesArtiste, onRetour: () -> Unit) {
                                 portee.launch {
                                     runCatching { c.catalogue.radioArtiste(r) }
                                         .onSuccess { c.lecteur.lire(it, 0, "Radio ${artiste.stageName}") }
-                                        .onFailure { c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
+                                        .onFailure { if (it !is CancellationException) c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
                                     radio = false
                                 }
                             }

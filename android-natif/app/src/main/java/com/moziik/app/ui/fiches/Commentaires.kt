@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,7 +90,8 @@ fun BlocCommentaires(
     var liste by remember(titreId) { mutableStateOf<List<Commentaire>?>(null) }
     var erreur by remember(titreId) { mutableStateOf<String?>(null) }
     var essai by remember { mutableStateOf(0) }
-    var texte by remember(titreId) { mutableStateOf("") }
+    // Gardé si le bloc sort de l'écran au défilement de la fiche : on ne perd pas un commentaire en cours d'écriture.
+    var texte by rememberSaveable(titreId) { mutableStateOf("") }
     var reponseA by remember(titreId) { mutableStateOf<Commentaire?>(null) }
     var avecMoment by remember(titreId) { mutableStateOf(position != null) }
     var envoi by remember { mutableStateOf(false) }
@@ -327,7 +330,7 @@ private fun LigneCommentaire(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(nom, style = Texte.secondaire.copy(fontWeight = FontWeight.SemiBold), color = p.encre.compose, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                Text(nom, style = Texte.secondaire.copy(fontWeight = FontWeight.SemiBold), color = p.encre.compose, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 Text(quand, style = Texte.secondaire, color = p.encreAttenuee.compose, maxLines = 1)
                 if (moment != null) {
                     Text(

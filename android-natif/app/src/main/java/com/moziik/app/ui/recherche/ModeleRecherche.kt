@@ -10,6 +10,7 @@ import com.moziik.app.donnees.catalogue.Titre
 import com.moziik.app.donnees.reseau.messageErreur
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +42,13 @@ data class EtatRecherche(
     val chargementSuite: Boolean = false,
     /** Sans réseau : les titres téléchargés qui correspondent (6.4). */
     val locaux: List<Titre>? = null,
+    /**
+     * Le terme et le filtre des résultats affichés. Pendant qu'une recherche part, les
+     * résultats précédents restent à l'écran : ils gardent leur propre terme (titre de
+     * « Aucun résultat », source de lecture, entrées déjà jouées) au lieu de prendre la saisie.
+     */
+    val terme: String = "",
+    val type: TypeRecherche = TypeRecherche.TOUT,
 )
 
 /** Au plus cinq raccourcis vers les meilleurs résultats, pour ouvrir directement ce qu'on cherchait. */
@@ -99,13 +107,20 @@ class ModeleRecherche(
     /** Un terme n'est journalisé qu'une fois : changer de filtre ne recompte pas (D5). */
     private val journalises = mutableSetOf<String>()
 
+    /** « Réessayer » : relance la même recherche, que le filtre des doublons laisserait sinon passer. */
+    private val _relance = MutableStateFlow(0)
+
+    /** La page suivante et la recherche par description en cours : annulées dès que la recherche change. */
+    private var suiteTache: Job? = null
+    private var iaTache: Job? = null
+
     init {
         viewModelScope.launch {
             // 250 ms après la dernière frappe (le site attend 420 ms) : les résultats suivent la saisie,
             // et un terme déjà cherché revient aussitôt du cache. Un changement de filtre relance sans attendre.
-            combine(_terme.debounce { if (it.isBlank()) 0L else 250L }, _type) { t, ty -> t.trim() to ty }
+            combine(_terme.debounce { if (it.isBlank()) 0L else 250L }, _type, _relance) { t, ty, r -> Triple(t.trim(), ty, r) }
                 .distinctUntilChanged()
-                .collectLatest { (t, ty) -> chercher(t, ty) }
+                .collectLatest { (t, ty, _) -> chercher(t, ty) }
         }
         viewModelScope.launch {
             _populaires.value = runCatching { catalogue.populaires() }.getOrDefault(emptyList())
@@ -122,11 +137,17 @@ class ModeleRecherche(
 
     fun retenir(terme: String) = historique.retenir(terme)
 
+    fun reessayer() {
+        _relance.value++
+    }
+
     /** Demande à l'IA les titres qui correspondent à la description saisie. */
     fun chercherParDescription() {
+        // Un double appui lançait deux demandes ; la plus lente écrasait l'autre.
+        if (_rechercheIA.value == EtatRechercheIA.Chargement) return
         val terme = _terme.value.trim()
         _rechercheIA.value = EtatRechercheIA.Chargement
-        viewModelScope.launch {
+        iaTache = viewModelScope.launch {
             _rechercheIA.value = try {
                 val r = ia.chercherParDescription(terme)
                 EtatRechercheIA.Resultat(r.interpretation?.explication.orEmpty(), r.songs)
@@ -139,6 +160,10 @@ class ModeleRecherche(
     }
 
     private suspend fun chercher(terme: String, type: TypeRecherche) {
+        // Une page suivante ou une réponse de l'IA encore en route se rapporte à l'ancienne recherche :
+        // arrivée après, elle remplaçait les nouveaux résultats par ceux de l'ancien terme.
+        suiteTache?.cancel()
+        iaTache?.cancel()
         _rechercheIA.value = EtatRechercheIA.Aucune
         // Sous deux caractères, le site renvoie une réponse vide : l'écran montre l'état par défaut.
         if (terme.length < 2) {
@@ -152,14 +177,14 @@ class ModeleRecherche(
         val cle = "${type.cle}|${terme.lowercase()}"
         val enCache = cache[cle]?.takeIf { System.currentTimeMillis() - it.second < 120_000 }?.first
         if (enCache != null) {
-            _etat.value = EtatRecherche(resultats = enCache)
+            _etat.value = EtatRecherche(resultats = enCache, terme = terme, type = type)
             return
         }
-        _etat.update { it.copy(chargement = true, erreur = null, locaux = null) }
+        _etat.update { it.copy(chargement = true, chargementSuite = false, erreur = null, locaux = null) }
         try {
             val resultats = catalogue.recherche(terme, type.cle, 1)
             cache[cle] = resultats to System.currentTimeMillis()
-            _etat.value = EtatRecherche(resultats = resultats)
+            _etat.value = EtatRecherche(resultats = resultats, terme = terme, type = type)
             val trouves = resultats.sections.sumOf { it.total }
             _rechercheIA.value = if (estUneDescription(terme) && trouves <= 3 && ia.active("recherche")) EtatRechercheIA.Proposee else EtatRechercheIA.Aucune
             if (!resultats.vide) {
@@ -171,7 +196,9 @@ class ModeleRecherche(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _etat.update { it.copy(chargement = false, erreur = messageErreur(e)) }
+            // Les résultats d'un autre terme ou d'un autre filtre ne répondent pas à cette recherche :
+            // l'erreur et « Réessayer » prennent leur place.
+            _etat.value = EtatRecherche(erreur = messageErreur(e), terme = terme, type = type)
         }
     }
 
@@ -179,12 +206,13 @@ class ModeleRecherche(
     fun suite() {
         val actuel = _etat.value
         val resultats = actuel.resultats ?: return
-        if (actuel.chargementSuite || _type.value == TypeRecherche.TOUT) return
-        _etat.update { it.copy(chargementSuite = true) }
-        viewModelScope.launch {
+        if (actuel.chargement || actuel.chargementSuite || actuel.type == TypeRecherche.TOUT) return
+        _etat.update { it.copy(chargementSuite = true, erreur = null) }
+        suiteTache = viewModelScope.launch {
             try {
                 val page = actuel.page + 1
-                val suivants = catalogue.recherche(_terme.value.trim(), _type.value.cle, page)
+                // Le terme et le filtre des résultats affichés, pas la saisie qui a pu changer depuis.
+                val suivants = catalogue.recherche(actuel.terme, actuel.type.cle, page)
                 val fusion = resultats.sections.map { s ->
                     val plus = suivants.sections.firstOrNull { it.cle == s.cle }?.resultats.orEmpty()
                     s.copy(resultats = (s.resultats + plus).distinct())

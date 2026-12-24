@@ -47,7 +47,8 @@ class Bibliotheque(private val api: MoziikApi, private val univers: suspend () -
 
     suspend fun artistesSuivis(): List<ArtisteCarte> = appel { api.artistesSuivis().artists }.getOrThrow()
 
-    suspend fun recents(): List<Titre> = appel { api.recents(univers()).songs }.getOrThrow()
+    /** Un titre repassé en brouillon depuis son écoute n'est plus proposé (tuile qui ne lancerait rien). */
+    suspend fun recents(): List<Titre> = appel { api.recents(univers()).songs }.getOrThrow().filter { it.publie }
 
     /** Privée par défaut (F6) ; créée avec ses titres en une seule requête. */
     suspend fun creer(titre: String, description: String?, publique: Boolean, titres: List<String> = emptyList()): PlaylistMienne =

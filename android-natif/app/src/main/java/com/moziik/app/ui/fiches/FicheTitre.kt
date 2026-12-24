@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,7 +99,12 @@ private fun CorpsTitre(donnees: DonneesTitre, onRetour: () -> Unit) {
     val connecte = session is EtatSession.Connecte
     val titre = donnees.titre
     var aime by remember(titre.id) { mutableStateOf(false) }
-    var aimes by remember(titre.id) { mutableStateOf(titre.likesCount) }
+    // Le compte affiché suit les j'aime donnés ici, et le garde au retour sur la fiche.
+    var aimes by rememberSaveable(titre.id) { mutableStateOf(titre.likesCount) }
+    // L'état « aimé » arrive après l'affichage : seul un j'aime donné ici fait pulser le cœur.
+    var aimeParLaPersonne by remember(titre.id) { mutableStateOf(false) }
+    // Un second appui pendant l'envoi enverrait une seconde bascule, qui pouvait se croiser avec la première.
+    var envoiAime by remember(titre.id) { mutableStateOf(false) }
     LaunchedEffect(titre.id, connecte) {
         aime = connecte && appel { c.reseau.api.aime(titre.id).liked }.getOrDefault(false)
     }
@@ -126,13 +132,17 @@ private fun CorpsTitre(donnees: DonneesTitre, onRetour: () -> Unit) {
                     if (aime) R.drawable.lucide_heart_plein else R.drawable.lucide_heart,
                     if (aime) "Aimé" else "J'aime",
                     actif = aime,
+                    pulser = aime && aimeParLaPersonne,
                     onClick = {
                         if (!connecte) {
                             c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour aimer un son."))
                             return@BoutonFiche
                         }
+                        if (envoiAime) return@BoutonFiche
                         val avant = aime
                         aime = !avant
+                        aimeParLaPersonne = true
+                        envoiAime = true
                         portee.launch {
                             appel { c.reseau.api.basculerAime(titre.id) }
                                 .onSuccess {
@@ -150,6 +160,7 @@ private fun CorpsTitre(donnees: DonneesTitre, onRetour: () -> Unit) {
                                         c.alertes.signaler(AlerteLecture.Message(messageErreur(it)))
                                     }
                                 }
+                            envoiAime = false
                         }
                     },
                 )

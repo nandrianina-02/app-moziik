@@ -30,6 +30,8 @@ class CatalogueTest {
         assertEquals(Cible.DePlaylist(id, "aB3_x-9"), cibleDe("/playlist/$id/rejoindre?jeton=aB3_x-9", site))
         assertEquals(Cible.DePlaylist(id), cibleDe("/playlist/$id/rejoindre", site))
         assertEquals(Cible.DeRecherche("chill vibes"), cibleDe("/recherche?q=chill%20vibes", site))
+        // Un « % » isolé ne se décode pas : la valeur reste telle quelle au lieu de lever une exception.
+        assertEquals(Cible.DeRecherche("100%"), cibleDe("/recherche?q=100%", site))
         assertEquals(Cible.Ancre("recommendations"), cibleDe("#recommendations", site))
         assertEquals(Cible.Externe("https://www.facebook.com/moziik"), cibleDe("https://www.facebook.com/moziik", site))
         assertEquals(Cible.Inconnue, cibleDe("/admin/titres", site))

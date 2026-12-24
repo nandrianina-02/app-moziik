@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -231,7 +232,7 @@ private fun TuileStation(station: StationRadio, lancement: Lancement, modifier: 
         }
         Column {
             Text(station.libelle, style = Texte.corpsFort, color = Color.White)
-            Text(station.description, style = Texte.secondaire.copy(fontSize = 11.sp), color = Color.White.copy(alpha = 0.8f), maxLines = 2)
+            Text(station.description, style = Texte.secondaire.copy(fontSize = 11.sp), color = Color.White.copy(alpha = 0.8f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -246,8 +247,8 @@ private fun LigneTendance(t: EntreeClassement, onClick: () -> Unit) {
         Pochette(t.image, Modifier.width(44.dp).aspectRatio(1f), RoundedCornerShape(8.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(t.libelle, style = Texte.corps.copy(fontWeight = FontWeight.Medium), color = p.encre.compose, maxLines = 1)
-            t.artistName?.let { Text(it, style = Texte.secondaire, color = p.encreAttenuee.compose, maxLines = 1) }
+            Text(t.libelle, style = Texte.corps.copy(fontWeight = FontWeight.Medium), color = p.encre.compose, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            t.artistName?.let { Text(it, style = Texte.secondaire, color = p.encreAttenuee.compose, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         t.evolution?.takeIf { it > 0 }?.let {
             Row(verticalAlignment = Alignment.CenterVertically) {

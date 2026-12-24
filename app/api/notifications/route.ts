@@ -20,11 +20,14 @@ export const GET = withApiErrors(async (req: Request) => {
   if (before) query.createdAt = { $lt: new Date(before) };
 
   // On demande une page de plus que nécessaire pour savoir s'il reste
-  // du contenu à charger, sans avoir à faire un countDocuments séparé.
-  const page = await Notification.find(query)
-    .sort({ createdAt: -1 })
-    .limit(PAGE_SIZE + 1)
-    .lean();
+  // du contenu à charger, sans compter toutes les notifications de la personne.
+  // `unreadCount`, lui, est le total des non lues toutes pages confondues :
+  // compter sur la seule page chargée sous-estimait la cloche dès qu'une
+  // personne en avait plus de vingt. Servi par l'index { recipient, read }.
+  const [page, unreadCount] = await Promise.all([
+    Notification.find(query).sort({ createdAt: -1 }).limit(PAGE_SIZE + 1).lean(),
+    Notification.countDocuments({ recipient: authUser.id, read: false }),
+  ]);
 
   const hasMore = page.length > PAGE_SIZE;
   // L'affichage montre la pochette ou la photo de ce dont parle la
@@ -32,7 +35,7 @@ export const GET = withApiErrors(async (req: Request) => {
   // de leur lien, en une requête par famille d'objets.
   const notifications = await attachVisuals(page.slice(0, PAGE_SIZE));
 
-  return NextResponse.json({ notifications, hasMore });
+  return NextResponse.json({ notifications, hasMore, unreadCount });
 });
 
 // Supprime définitivement toutes les notifications de l'utilisateur courant.

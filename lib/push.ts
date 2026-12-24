@@ -59,7 +59,12 @@ async function acces(compte: CompteDeService): Promise<string> {
   return donnees.access_token;
 }
 
-export type ContenuPush = { type: string; title: string; message: string; link?: string };
+/**
+ * `notificationId` : la notification en base que ce push annonce. L'app
+ * s'en sert pour la marquer lue quand on touche le push ; absent, le push
+ * reste celui d'avant.
+ */
+export type ContenuPush = { type: string; title: string; message: string; link?: string; notificationId?: string };
 
 /** Ne fait jamais échouer l'appelant : une notification push manquée ne doit pas annuler l'action qui l'a provoquée. */
 export async function envoyerPush(destinataires: string[], contenu: ContenuPush | ((destinataire: string) => ContenuPush)) {
@@ -80,7 +85,13 @@ export async function envoyerPush(destinataires: string[], contenu: ContenuPush 
           body: JSON.stringify({
             message: {
               token: a.jeton,
-              data: { type: c.type, titre: c.title.slice(0, 200), message: c.message.slice(0, 1000), lien: c.link ?? "" },
+              data: {
+                type: c.type,
+                titre: c.title.slice(0, 200),
+                message: c.message.slice(0, 1000),
+                lien: c.link ?? "",
+                ...(c.notificationId ? { notificationId: c.notificationId } : {}),
+              },
               android: { priority: "high" },
             },
           }),

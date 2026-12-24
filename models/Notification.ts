@@ -40,4 +40,9 @@ const NotificationSchema = new Schema<INotification>({
   createdAt: { type: Date, default: Date.now },
 });
 
+// Le compteur de la cloche (GET /api/notifications, `unreadCount`) compte
+// les non lues de la personne à chaque rafraîchissement : avec le seul index
+// sur `recipient`, il relirait toutes ses notifications pour filtrer `read`.
+NotificationSchema.index({ recipient: 1, read: 1 });
+
 export default (models.Notification as Model<INotification>) || model<INotification>("Notification", NotificationSchema);

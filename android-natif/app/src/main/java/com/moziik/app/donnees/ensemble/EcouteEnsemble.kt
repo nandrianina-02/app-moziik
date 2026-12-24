@@ -110,9 +110,17 @@ class EcouteEnsemble(
                 while (true) {
                     delay(10_000)
                     publierEtat(code)
-                    appel { api.etatEnsemble(code) }.onSuccess { e ->
-                        if (_etat.value is EtatEnsemble.Hote) _etat.value = EtatEnsemble.Hote(code, e.participants)
-                    }
+                    appel { api.etatEnsemble(code) }
+                        .onSuccess { e ->
+                            if (_etat.value is EtatEnsemble.Hote) _etat.value = EtatEnsemble.Hote(code, e.participants)
+                        }
+                        .onFailure { e ->
+                            // Fermée par le site (expirée) : l'hôte cessait de publier dans le vide, sans le savoir.
+                            if (terminee(e)) {
+                                finir()
+                                return
+                            }
+                        }
                 }
             } finally {
                 suivi.cancel()
@@ -126,14 +134,29 @@ class EcouteEnsemble(
             appel { api.etatEnsemble(code) }
                 .onSuccess { aligner(it) }
                 .onFailure { e ->
-                    if (e is ErreurApi && e.statut == 404) {
-                        _etat.value = EtatEnsemble.Aucun
-                        alertes.signaler(AlerteLecture.Message("L'écoute à plusieurs est terminée."))
+                    if (terminee(e)) {
+                        finir()
                         return
                     }
                 }
             delay(3_000)
         }
+    }
+
+    /**
+     * Le site ne connaît plus cette écoute (404, 410) ou n'y donne plus accès
+     * (401 après une session expirée, 403) : relire toutes les trois secondes
+     * n'y changerait rien. Une panne réseau ou serveur, elle, se réessaie.
+     */
+    private fun terminee(e: Throwable): Boolean = e is ErreurApi && e.statut in STATUTS_FIN
+
+    private fun finir() {
+        _etat.value = EtatEnsemble.Aucun
+        alertes.signaler(AlerteLecture.Message("L'écoute à plusieurs est terminée."))
+    }
+
+    private companion object {
+        val STATUTS_FIN = setOf(401, 403, 404, 410)
     }
 
     private fun aligner(hote: EtatEnsembleDistant) {

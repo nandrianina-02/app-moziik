@@ -18,6 +18,7 @@ import com.moziik.app.donnees.session.CoffreSession
 import com.moziik.app.donnees.session.Session
 import com.moziik.app.lecteur.AlertesLecture
 import com.moziik.app.lecteur.Lecteur
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,7 +38,14 @@ import com.moziik.app.donnees.compte.MiseAJour
  */
 class Conteneur(contexte: Context) {
     /** Travaux qui doivent survivre à un écran (fin d'une connexion Google, déconnexion). */
-    val portee = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val portee = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate +
+            // Les écrans y lancent des travaux sans attraper leurs erreurs (partage en image,
+            // relance d'un envoi) : sans ce filet, une panne réseau ou disque imprévue y faisait
+            // tomber toute l'application. Seule la classe est notée : un message d'erreur peut
+            // contenir une adresse ou un texte de la personne.
+            CoroutineExceptionHandler { _, e -> android.util.Log.w("Moziik", "Travail interrompu : ${e.javaClass.simpleName}") },
+    )
     val coffre = CoffreSession(contexte)
     val reseau = Reseau(BuildConfig.SITE, coffre, File(contexte.filesDir, "cache-api"))
     val session = Session(reseau.api, coffre, libelleAppareil())

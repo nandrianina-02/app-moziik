@@ -34,6 +34,9 @@ import com.moziik.app.donnees.reseau.adresseMedia
 import com.moziik.app.ui.composants.RAPPORT_LOGO
 import com.moziik.app.ui.composants.logoEntier
 import com.moziik.app.ui.composants.teinteDePochette
+import com.moziik.app.MoziikApplication
+import com.moziik.app.lecteur.AlerteLecture
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -78,7 +81,7 @@ fun couperEnLignes(texte: String, max: Int, largeur: Float, mesure: (String) -> 
  * teinte de la pochette, avec le lien en texte d'accompagnement. Une image
  * se poste en story là où un lien seul passe inaperçu.
  */
-suspend fun partagerEnImage(contexte: Context, titre: Titre, accent: Color) {
+suspend fun partagerEnImage(contexte: Context, titre: Titre, accent: Color) = sansPlantage(contexte) {
     val pochette = chargerImage(contexte, titre.coverUrl)
     val image = withContext(Dispatchers.Default) { dessinerCarte(contexte, titre, pochette, accent) }
     envoyer(contexte, image, "moziik-${titre.id}.png", "${titre.title}\n${lienPartage("son/${titre.id}")}")
@@ -89,7 +92,7 @@ suspend fun partagerEnImage(contexte: Context, titre: Titre, accent: Color) {
  * l'année, le temps d'écoute, le titre de l'année avec sa pochette, les
  * trois artistes et le genre préférés.
  */
-suspend fun partagerBilanEnImage(contexte: Context, bilan: Bilan, resume: String, accent: Color) {
+suspend fun partagerBilanEnImage(contexte: Context, bilan: Bilan, resume: String, accent: Color) = sansPlantage(contexte) {
     val pochette = chargerImage(contexte, bilan.topTitres.firstOrNull()?.coverUrl)
     val image = withContext(Dispatchers.Default) { dessinerBilan(contexte, bilan, pochette, accent) }
     envoyer(contexte, image, "moziik-bilan-${bilan.annee}.png", "$resume\n${BuildConfig.SITE}")
@@ -100,10 +103,27 @@ suspend fun partagerBilanEnImage(contexte: Context, bilan: Bilan, resume: String
  * pochette et le nom du titre. Ce qu'on partage d'une chanson, c'est
  * souvent une phrase.
  */
-suspend fun partagerParolesEnImage(contexte: Context, id: String, titre: String, artiste: String?, pochette: String?, lignes: List<String>, accent: Color) {
+suspend fun partagerParolesEnImage(contexte: Context, id: String, titre: String, artiste: String?, pochette: String?, lignes: List<String>, accent: Color) = sansPlantage(contexte) {
     val image = chargerImage(contexte, pochette)
     val carte = withContext(Dispatchers.Default) { dessinerExtrait(contexte, titre, artiste, image, lignes, accent) }
-    envoyer(contexte, carte, "moziik-paroles-$id.png", "« ${lignes.joinToString(" / ")} »\n$titre${artiste?.let { " · $it" } ?: ""}\n${BuildConfig.SITE}son/$id")
+    // Le même lien que le partage d'un titre : il ouvre l'application chez qui l'a.
+    envoyer(contexte, carte, "moziik-paroles-$id.png", "« ${lignes.joinToString(" / ")} »\n$titre${artiste?.let { " · $it" } ?: ""}\n${lienPartage("son/$id")}")
+}
+
+/**
+ * Préparer l'image peut échouer (disque plein, fichier refusé) : les écrans
+ * lancent ces partages sans attraper d'erreur, la personne en est donc
+ * prévenue ici plutôt que de voir l'application se fermer.
+ */
+private suspend fun sansPlantage(contexte: Context, bloc: suspend () -> Unit) {
+    try {
+        bloc()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        (contexte.applicationContext as? MoziikApplication)?.conteneur?.alertes
+            ?.signaler(AlerteLecture.Message("L'image n'a pas pu être préparée. Réessaie."))
+    }
 }
 
 private fun dessinerExtrait(contexte: Context, titre: String, artiste: String?, pochette: Bitmap?, lignes: List<String>, accent: Color): Bitmap {

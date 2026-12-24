@@ -1,5 +1,6 @@
 package com.moziik.app.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.net.Uri
 import androidx.browser.customtabs.CustomTabColorSchemeParams
@@ -22,11 +23,17 @@ fun conteneur(): Conteneur = (LocalContext.current.applicationContext as MoziikA
  */
 fun ouvrirConnexionGoogle(contexte: Context, couleurBarre: Int) {
     val adresse = Uri.parse("${BuildConfig.SITE}connexion?relais=${BuildConfig.RELAIS}")
-    CustomTabsIntent.Builder()
-        .setDefaultColorSchemeParams(CustomTabColorSchemeParams.Builder().setToolbarColor(couleurBarre).build())
-        .setShowTitle(true)
-        .build()
-        .launchUrl(contexte, adresse)
+    try {
+        CustomTabsIntent.Builder()
+            .setDefaultColorSchemeParams(CustomTabColorSchemeParams.Builder().setToolbarColor(couleurBarre).build())
+            .setShowTitle(true)
+            .build()
+            .launchUrl(contexte, adresse)
+    } catch (e: ActivityNotFoundException) {
+        // Aucun navigateur sur l'appareil : le dire sous le bouton plutôt que de fermer l'app.
+        (contexte.applicationContext as? MoziikApplication)?.conteneur?.session
+            ?.signalerEchecGoogle("Aucun navigateur n'est installé pour ouvrir la connexion Google.")
+    }
 }
 
 /** Un lien vers l'extérieur (bannière personnalisée) : onglet du navigateur aux couleurs de l'app. */

@@ -10,11 +10,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.moziik.app.theme.Mouvement
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlin.math.min
 
@@ -28,13 +30,23 @@ fun Modifier.apparition(rang: Int = 0): Modifier = composed {
     val avancement = remember { Animatable(0f) }
     val montee = with(LocalDensity.current) { 10.dp.toPx() }
     LaunchedEffect(Unit) {
-        delay(min(rang * Mouvement.CASCADE_PAS, Mouvement.CASCADE_MAX).toLong())
+        delay(attenteCascade(rang))
         avancement.animateTo(1f, tween(Mouvement.APPARITION, easing = Mouvement.sortieDouce))
     }
     graphicsLayer {
         alpha = avancement.value
         translationY = montee * (1f - avancement.value)
     }
+}
+
+/**
+ * Le décalage d'un élément dans sa cascade, à l'échelle d'animation du
+ * système comme les animations elles-mêmes : animations coupées, rien
+ * n'attend invisible avant d'apparaître.
+ */
+private fun CoroutineScope.attenteCascade(rang: Int): Long {
+    val echelle = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+    return (min(rang * Mouvement.CASCADE_PAS, Mouvement.CASCADE_MAX) * echelle).toLong()
 }
 
 /**
@@ -67,7 +79,7 @@ fun Modifier.entree(rang: Int): Modifier {
     val avancement = remember { Animatable(0f) }
     val montee = with(LocalDensity.current) { 8.dp.toPx() }
     LaunchedEffect(Unit) {
-        delay(min(rang * Mouvement.CASCADE_PAS, Mouvement.CASCADE_MAX).toLong())
+        delay(attenteCascade(rang))
         avancement.animateTo(1f, tween(Mouvement.APPARITION, easing = Mouvement.sortieDouce))
         jouee = true
     }

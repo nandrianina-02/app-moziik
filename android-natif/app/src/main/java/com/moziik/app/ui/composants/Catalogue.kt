@@ -386,7 +386,12 @@ fun CarteArtiste(nom: String, photo: String?, verifie: Boolean, ligne: String?, 
     Column(modifier.pressable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
             Pochette(photo, Modifier.fillMaxSize(), CircleShape)
-            if (chargement) Egaliseur(hauteur = 14.dp, libelle = "Chargement", couleur = Color.White)
+            // Le même voile que sur une pochette d'album : sans lui, l'égaliseur blanc disparaît sur une photo claire.
+            if (chargement) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                    Egaliseur(hauteur = 14.dp, libelle = "Chargement", couleur = Color.White)
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {

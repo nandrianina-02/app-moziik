@@ -22,6 +22,10 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.io.File
 import com.moziik.app.donnees.notifications.Notifications
 import com.moziik.app.donnees.horsligne.AvisTelechargement
@@ -100,6 +104,19 @@ class Conteneur(contexte: Context) {
             catalogue.preferencesChangees()
         }
         catalogue.garderParoles = h.telechargements::garderParoles
+    }
+
+    init {
+        // Le Premium appartient au compte : une session révoquée ailleurs (401), une connexion
+        // Google ou un changement de compte ne doivent pas laisser celui du précédent. La première
+        // valeur est sautée pour ne pas effacer une lecture déjà faite au lancement.
+        portee.launch {
+            session.etat
+                .map { (it as? com.moziik.app.donnees.session.EtatSession.Connecte)?.utilisateur?.id }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { id -> if (id == null) compte.oublierPremium() else compte.actualiserPremium() }
+        }
     }
 }
 

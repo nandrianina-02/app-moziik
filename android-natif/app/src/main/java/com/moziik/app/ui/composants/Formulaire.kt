@@ -122,7 +122,14 @@ fun ChampTexte(
                         imeAction = actionClavier,
                         autoCorrectEnabled = saisie == Saisie.TEXTE,
                     ),
-                    keyboardActions = KeyboardActions(onAny = { onValider() }),
+                    // Suivant et Précédent gardent le comportement par défaut (champ suivant) :
+                    // un onAny les remplaçait et « Suivant » ne faisait rien sans onValider.
+                    keyboardActions = KeyboardActions(
+                        onDone = { onValider() },
+                        onGo = { onValider() },
+                        onSearch = { onValider() },
+                        onSend = { onValider() },
+                    ),
                     modifier = Modifier.fillMaxWidth().semantics { contentDescription = libelle },
                 )
             }
@@ -208,6 +215,9 @@ fun LienTexte(texte: String, onClick: () -> Unit, modifier: Modifier = Modifier)
 @Composable
 fun MessageErreur(message: String?, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
+    // Garde le dernier texte pendant la disparition : sans lui, la boîte se refermait vide.
+    val dernier = remember { arrayOf<String?>(null) }
+    if (message != null) dernier[0] = message
     AnimatedVisibility(
         visible = message != null,
         enter = fadeIn(tween(180)) + expandVertically(tween(180)),
@@ -225,7 +235,7 @@ fun MessageErreur(message: String?, modifier: Modifier = Modifier) {
         ) {
             Icone(R.drawable.lucide_circle_alert, description = null, teinte = p.danger.compose, taille = 16.dp, modifier = Modifier.padding(top = 2.dp))
             Spacer(Modifier.width(8.dp))
-            Text(message.orEmpty(), style = Texte.corps, color = p.danger.compose)
+            Text(message ?: dernier[0].orEmpty(), style = Texte.corps, color = p.danger.compose)
         }
     }
 }

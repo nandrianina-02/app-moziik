@@ -315,6 +315,7 @@ fun EcranLecture(onRetour: () -> Unit) {
             )
         }
         CacheDEcoute()
+        com.moziik.app.ui.lecteur.ReglageArrierePlan()
     }
 }
 

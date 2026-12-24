@@ -73,6 +73,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import com.moziik.app.ui.composants.SqueletteListe
 import com.moziik.app.ui.fiches.BarreCollante
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import com.moziik.app.theme.Mouvement
 
 /** Le pictogramme d'une notification sans image, par type (NotificationItem.tsx). */
 private fun iconeDe(type: String): Int = when (type) {
@@ -139,8 +144,13 @@ fun EcranNotifications(onRetour: () -> Unit) {
     LaunchedEffect(presDuBas, encore, liste?.size) {
         if (presDuBas && encore && !suiteEnCours) {
             suiteEnCours = true
-            c.notifications.suite()
-            suiteEnCours = false
+            // La relecture de chaque minute change la taille de la liste et relance cet effet en
+            // pleine demande : sans `finally`, le drapeau restait levé et la pagination s'arrêtait.
+            try {
+                c.notifications.suite()
+            } finally {
+                suiteEnCours = false
+            }
         }
     }
 
@@ -212,7 +222,7 @@ fun EcranNotifications(onRetour: () -> Unit) {
                         items(avis, key = { it.id }) { a ->
                             LigneAvis(
                                 a,
-                                Modifier.animateItem().apparitionUneFois(a.id, minOf(rangs[a.id] ?: 0, 6), vus),
+                                Modifier.animateItem(fadeInSpec = tween(Mouvement.VOILE), fadeOutSpec = tween(Mouvement.VOILE)).apparitionUneFois(a.id, minOf(rangs[a.id] ?: 0, 6), vus),
                                 onClick = { ouvrir(a) },
                                 onAppuiLong = { aSupprimer = a },
                             )
@@ -299,10 +309,13 @@ private fun Action(icone: Int, description: String, onClick: () -> Unit) {
 @Composable
 private fun LigneAvis(a: Avis, modifier: Modifier, onClick: () -> Unit, onAppuiLong: () -> Unit) {
     val p = LocalPalette.current
+    // Lue : le fond teinté et le point s'effacent en fondu plutôt que d'un coup.
+    val fond by animateColorAsState(if (a.read) p.base.compose else p.accent.compose.copy(alpha = 0.06f), tween(Mouvement.VOILE), label = "fond")
+    val point by animateFloatAsState(if (a.read) 0f else 1f, tween(Mouvement.VOILE), label = "point")
     Row(
         modifier
             .fillMaxWidth()
-            .background(if (a.read) p.base.compose else p.accent.compose.copy(alpha = 0.06f))
+            .background(fond)
             .combinedClickable(role = Role.Button, onLongClick = onAppuiLong, onLongClickLabel = "Supprimer", onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
@@ -338,12 +351,18 @@ private fun LigneAvis(a: Avis, modifier: Modifier, onClick: () -> Unit, onAppuiL
                 )
             }
         }
-        if (!a.read) {
-            Spacer(Modifier.width(10.dp))
-            Box(
-                Modifier.padding(top = 6.dp).size(8.dp).clip(CircleShape).background(p.accent.compose).semantics { contentDescription = "Non lue" },
-            )
-        }
+        // La place du point est toujours réservée : la date ne saute pas à la fin du fondu, et elle
+        // s'aligne d'une ligne à l'autre, lue ou non.
+        Spacer(Modifier.width(10.dp))
+        Box(
+            Modifier
+                .padding(top = 6.dp)
+                .size(8.dp)
+                .graphicsLayer { alpha = point }
+                .clip(CircleShape)
+                .background(p.accent.compose)
+                .then(if (a.read) Modifier else Modifier.semantics { contentDescription = "Non lue" }),
+        )
     }
 }
 

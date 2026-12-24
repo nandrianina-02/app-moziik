@@ -77,6 +77,8 @@ fun FeuilleCollaboration(
     }
 
     fun agir(action: suspend () -> EtatCollaboration?) {
+        // Une seule demande à la fois : un double toucher ne renouvelle pas deux fois le lien.
+        if (envoi) return
         envoi = true
         portee.launch {
             runCatching { action() }
@@ -155,6 +157,7 @@ fun FeuilleCollaboration(
                 BoutonFiche(
                     R.drawable.lucide_log_out, "Ne plus participer",
                     onClick = {
+                        if (envoi) return@BoutonFiche
                         envoi = true
                         portee.launch {
                             runCatching { c.social.quitter(playlist.id) }

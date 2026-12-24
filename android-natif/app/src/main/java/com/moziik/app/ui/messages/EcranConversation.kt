@@ -112,6 +112,12 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.foundation.layout.aspectRatio
 import com.moziik.app.donnees.envoi.preparerImage
 import com.moziik.app.donnees.messagerie.Piece
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import com.moziik.app.theme.Mouvement
 
 /** Le fil se relit toutes les 4 secondes, en ne demandant que ce qui a changé (H6). */
 private const val RAFRAICHISSEMENT_FIL_MS = 4_000L
@@ -152,6 +158,8 @@ private fun reactionDe(emoji: String): ReactionRapide? = REACTIONS.firstOrNull {
 private const val PIECES_MAX = 4
 /** Plus grand côté d'une photo envoyée : nette dans une bulle, légère à envoyer. */
 private const val COTE_PHOTO = 1600
+/** L'envol de la flèche d'envoi, aller et retour (repris de Finday). */
+private const val ENVOL_MS = 300
 
 /**
  * Un fil de discussion (FilDiscussion.tsx) : bulles, citations, cartes de
@@ -188,6 +196,12 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
     // Les photos choisies, envoyées au stockage seulement au moment d'envoyer le message (H11).
     val photos = remember { mutableStateListOf<Uri>() }
     var etapeEnvoi by remember { mutableStateOf<String?>(null) }
+    // Le dernier envoi a échoué : le texte et les photos restent, un toucher les renvoie.
+    var echecEnvoi by remember { mutableStateOf(false) }
+    // Les photos déjà déposées au stockage : un renvoi après échec ne les envoie pas une seconde fois.
+    val deposees = remember { mutableMapOf<Uri, Piece>() }
+    // Instant de la dernière relecture du fil : au retour de l'arrière-plan, on ne réattend pas un cycle entier.
+    val derniereLecture = remember { longArrayOf(0L) }
     val contexte = LocalContext.current
     val choixPhotos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PIECES_MAX)) { choisies ->
         photos.addAll(choisies.filter { it !in photos }.take(PIECES_MAX - photos.size))
@@ -227,6 +241,7 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
             messages = fusionner(emptyList(), page.messages)
             lecteurs = page.lecteurs
             encore = page.encore
+            derniereLecture[0] = SystemClock.elapsedRealtime()
             pret = true
             c.messagerie.marquerLu(cible)
         } catch (e: CancellationException) {
@@ -235,42 +250,62 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
             erreur = messageErreur(e)
         }
     }
+    // La liste est inversée : le plus récent en bas, et le haut atteint charge les messages plus anciens.
+    val liste = rememberLazyListState()
     LaunchedEffect(id, pret) {
         if (!pret) return@LaunchedEffect
+        // Suspendu en arrière-plan, repris au retour ; annulé quand on quitte le fil.
         cycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                delay(RAFRAICHISSEMENT_FIL_MS)
+                // Au retour de l'arrière-plan après plus d'un cycle, la relecture part tout de suite.
+                val ecoule = SystemClock.elapsedRealtime() - derniereLecture[0]
+                delay((RAFRAICHISSEMENT_FIL_MS - ecoule).coerceAtLeast(0L))
+                val cible = fil
                 try {
-                    val page = c.messagerie.messages(fil ?: continue, depuis = dernierInstant(messages))
-                    val recus = page.messages.any { m -> messages.none { it.id == m.id } && m.auteur?.id != moi }
-                    messages = fusionner(messages, page.messages)
-                    lecteurs = page.lecteurs
-                    ecrivent = page.saisie.filter { it.id != moi }.map { it.name }
-                    if (recus) c.messagerie.marquerLu(fil ?: continue)
+                    if (cible != null) {
+                        val page = c.messagerie.messages(cible, depuis = dernierInstant(messages))
+                        val nouveaux = page.messages.any { m -> messages.none { it.id == m.id } }
+                        val recus = page.messages.any { m -> messages.none { it.id == m.id } && m.auteur?.id != moi }
+                        // En bas du fil, un message qui arrive doit s'y montrer : sans cette demande, la liste
+                        // resterait accrochée au message qui était le dernier, et le nouveau resterait sous le bord.
+                        if (nouveaux && liste.firstVisibleItemIndex == 0) liste.requestScrollToItem(0)
+                        messages = fusionner(messages, page.messages)
+                        lecteurs = page.lecteurs
+                        ecrivent = page.saisie.filter { it.id != moi }.map { it.name }
+                        if (recus) c.messagerie.marquerLu(cible)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    // Une coupure passagère : le prochain passage rattrapera.
+                    // Une coupure passagère : le prochain passage rattrapera. « Écrit… » ne reste pas figé.
+                    ecrivent = emptyList()
                 }
+                derniereLecture[0] = SystemClock.elapsedRealtime()
             }
         }
     }
 
-    // La liste est inversée : le plus récent en bas, et le haut atteint charge les messages plus anciens.
-    val liste = rememberLazyListState()
     LaunchedEffect(liste) {
         snapshotFlow { liste.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
             .distinctUntilChanged()
             .filter { it >= liste.layoutInfo.totalItemsCount - 3 }
             .collect {
-                if (!encore || chargementAnciens || messages.isEmpty()) return@collect
+                val cible = fil
+                if (!encore || chargementAnciens || messages.isEmpty() || cible == null) return@collect
                 chargementAnciens = true
-                val cible = fil ?: return@collect
-                runCatching { c.messagerie.messages(cible, avant = messages.first().createdAt) }.onSuccess { page ->
+                // Le drapeau retombe toujours, même sur une erreur ou une sortie de l'écran :
+                // resté levé, il bloquait pour de bon le chargement des messages plus anciens.
+                try {
+                    val page = c.messagerie.messages(cible, avant = messages.first().createdAt)
                     messages = fusionner(messages, page.messages)
                     encore = page.encore
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Le prochain passage près du haut réessaiera.
+                } finally {
+                    chargementAnciens = false
                 }
-                chargementAnciens = false
             }
     }
 
@@ -278,36 +313,47 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
         val corps = texte.trim()
         val modifie = enModification
         val aJoindre = if (modifie == null && !assistant) photos.toList() else emptyList()
+        // `envoi` est levé avant tout suspens : un double toucher ne part qu'une fois.
         if ((corps.isNotEmpty() || aJoindre.isNotEmpty()) && !envoi) {
             envoi = true
+            echecEnvoi = false
             portee.launch {
                 try {
                     if (assistant && modifie == null) {
                         texte = ""
                         val echange = c.ia.demanderAssistant(corps)
+                        // Le sien se montre en bas, en fondu, même si on lisait plus haut.
+                        liste.requestScrollToItem(0)
                         messages = fusionner(messages, listOf(echange.question, echange.reponse))
                         if (echange.lancer) echange.reponse.partage?.let(lancerPartage)
                     } else {
                         // Les pièces partent d'abord au stockage, réduites ; le message les cite ensuite (K2).
                         val pieces = aJoindre.mapIndexed { i, uri ->
-                            etapeEnvoi = if (aJoindre.size > 1) "Envoi des photos (${i + 1}/${aJoindre.size})…" else "Envoi de la photo…"
-                            val image = preparerImage(contexte, uri, COTE_PHOTO)
-                            val adresse = c.envoi.envoyer(image.octets, "photo-${i + 1}.jpg", "image/jpeg", "messages")
-                            Piece("image", adresse, "photo-${i + 1}.jpg", image.octets.size.toLong(), largeur = image.largeur, hauteur = image.hauteur)
+                            deposees.getOrPut(uri) {
+                                etapeEnvoi = if (aJoindre.size > 1) "Envoi des photos (${i + 1}/${aJoindre.size})…" else "Envoi de la photo…"
+                                val image = preparerImage(contexte, uri, COTE_PHOTO)
+                                val adresse = c.envoi.envoyer(image.octets, "photo-${i + 1}.jpg", "image/jpeg", "messages")
+                                Piece("image", adresse, "photo-${i + 1}.jpg", image.octets.size.toLong(), largeur = image.largeur, hauteur = image.hauteur)
+                            }
                         }
                         etapeEnvoi = null
                         val message = if (modifie != null) c.messagerie.modifier(modifie.id, corps) else c.messagerie.envoyer(fil ?: id, corps, repondA = reponseA?.id, pieces = pieces)
+                        if (modifie == null) liste.requestScrollToItem(0)
                         messages = fusionner(messages, listOf(message))
-                        photos.clear()
+                        photos.removeAll(aJoindre)
+                        aJoindre.forEach { deposees.remove(it) }
                     }
-                    texte = ""
+                    // Ce qui a été tapé pendant l'envoi n'est pas effacé : seul le texte parti l'est.
+                    if (texte.trim() == corps) texte = ""
                     reponseA = null
                     enModification = null
-                    liste.animateScrollToItem(0)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     etapeEnvoi = null
+                    // La question à l'assistant, vidée au départ, revient pour être renvoyée.
+                    if (assistant && modifie == null && texte.isEmpty()) texte = corps
+                    echecEnvoi = true
                     c.alertes.signaler(AlerteLecture.Message(messageErreur(e)))
                 }
                 envoi = false
@@ -354,8 +400,8 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
                             }
                         }
                         items(inverses, key = { it.id }) { m ->
-                          // Un message qui arrive glisse en place ; ceux d'avant remontent sans saut.
-                          Box(Modifier.animateItem()) {
+                          // Un message qui arrive apparaît en fondu ; ceux d'avant remontent sans saut.
+                          Box(Modifier.animateItem(fadeInSpec = tween(Mouvement.VOILE), fadeOutSpec = tween(Mouvement.VOILE))) {
                             val i = messages.indexOf(m)
                             val precedent = messages.getOrNull(i - 1)
                             val aMoi = m.auteur?.id == moi
@@ -394,7 +440,9 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
             onRetirerPhoto = { photos.remove(it) },
             indication = if (assistant) "Demande à l'assistant…" else "Écrire un message…",
             actif = !assistant || disponible,
+            echec = echecEnvoi,
             onAnnuler = {
+                echecEnvoi = false
                 if (enModification != null) texte = ""
                 reponseA = null
                 enModification = null
@@ -715,10 +763,38 @@ private fun Composeur(
     etapeEnvoi: String? = null,
     onJoindre: (() -> Unit)? = null,
     onRetirerPhoto: (Uri) -> Unit = {},
+    echec: Boolean = false,
 ) {
     val p = LocalPalette.current
+    // Envol de la flèche au toucher d'Envoyer (repris de Finday) : elle part vers le haut à droite
+    // en s'effaçant, puis une nouvelle revient d'en bas à gauche. Joué à l'envoi seulement.
+    val envol = remember { Animatable(1f) }
+    val porteeEnvol = rememberCoroutineScope()
+    val toucherEnvoi: () -> Unit = {
+        if (!enModification) {
+            porteeEnvol.launch {
+                envol.snapTo(0f)
+                envol.animateTo(1f, tween(ENVOL_MS, easing = LinearEasing))
+            }
+        }
+        onEnvoyer()
+    }
     Column(Modifier.fillMaxWidth().background(p.surface.compose)) {
         HorizontalDivider(color = p.bordure.compose)
+        val renvoyable = echec && !envoi && actif && (texte.isNotBlank() || photos.isNotEmpty())
+        if (renvoyable) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClickLabel = "Renvoyer", onClick = onEnvoyer)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icone(R.drawable.lucide_circle_alert, description = null, teinte = p.alerte.compose, taille = 15.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Non envoyé. Touche pour réessayer.", style = Texte.secondaire, color = p.alerte.compose)
+            }
+        }
         if (photos.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 photos.forEach { uri ->
@@ -792,11 +868,37 @@ private fun Composeur(
             Spacer(Modifier.width(8.dp))
             val envoyable = actif && (texte.isNotBlank() || photos.isNotEmpty()) && !envoi
             Box(
-                Modifier.size(44.dp).clip(CircleShape).background(p.accent.compose.copy(alpha = if (envoyable) 1f else 0.4f)).clickable(enabled = envoyable, role = Role.Button, onClick = onEnvoyer),
+                Modifier.size(44.dp).clip(CircleShape).background(p.accent.compose.copy(alpha = if (envoyable) 1f else 0.4f)).clickable(enabled = envoyable, role = Role.Button, onClick = toucherEnvoi),
                 contentAlignment = Alignment.Center,
             ) {
-                if (envoi) Egaliseur(hauteur = 14.dp, libelle = "Envoi", couleur = p.base.compose)
-                else Icone(if (enModification) R.drawable.lucide_check else R.drawable.lucide_send_horizontal, description = if (enModification) "Enregistrer" else "Envoyer", teinte = p.base.compose, taille = 18.dp)
+                // L'égaliseur n'apparaît qu'après l'envol, si l'envoi dure : un envoi rapide ne montre que la flèche.
+                if (envoi && !envol.isRunning) {
+                    Egaliseur(hauteur = 14.dp, libelle = "Envoi", couleur = p.base.compose)
+                } else {
+                    Icone(
+                        if (enModification) R.drawable.lucide_check else R.drawable.lucide_send_horizontal,
+                        description = if (enModification) "Enregistrer" else "Envoyer",
+                        teinte = p.base.compose,
+                        taille = 18.dp,
+                        modifier = Modifier.graphicsLayer {
+                            val t = envol.value
+                            val ecart = 18.dp.toPx()
+                            if (t < 0.5f) {
+                                // Départ : la flèche file vers le haut à droite et s'efface.
+                                val d = t / 0.5f
+                                translationX = ecart * d
+                                translationY = -ecart * d
+                                alpha = 1f - d
+                            } else {
+                                // Retour : la suivante arrive d'en bas à gauche et se pose.
+                                val r = 1f - (t - 0.5f) / 0.5f
+                                translationX = -ecart * 0.5f * r
+                                translationY = ecart * 0.5f * r
+                                alpha = 1f - r
+                            }
+                        },
+                    )
+                }
             }
         }
     }

@@ -9,7 +9,9 @@ import com.moziik.app.donnees.reseau.MoziikApi
 import com.moziik.app.donnees.session.EtatSession
 import com.moziik.app.donnees.session.Session
 import com.moziik.app.donnees.session.appel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -44,6 +46,9 @@ class Push(private val contexte: Context, private val api: MoziikApi, private va
                 .setGcmSenderId(BuildConfig.FIREBASE_EXPEDITEUR)
                 .build(),
         )
+        // Le canal existe dès le lancement : on peut le régler dans les paramètres du téléphone
+        // avant même la première notification reçue.
+        creerCanalNotifications(contexte)
     }
 
     /** Chaque connexion (et chaque lancement connecté) inscrit ce téléphone : le site met à jour la date de dernière vue. */
@@ -55,12 +60,30 @@ class Push(private val contexte: Context, private val api: MoziikApi, private va
         }
     }
 
-    private suspend fun jeton(): String? = runCatching { FirebaseMessaging.getInstance().token.await() }.getOrNull()
+    private suspend fun jeton(): String? = try {
+        FirebaseMessaging.getInstance().token.await()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
 
+    /**
+     * Inscrit ce téléphone pour le compte connecté. Un échec (pas de réseau au
+     * lancement, jeton changé hors connexion) est retenté quelques fois : sinon
+     * le site garderait l'ancien jeton jusqu'au prochain lancement, et les
+     * notifications n'arriveraient plus. Le jeton n'est jamais écrit dans un journal.
+     */
     suspend fun inscrire(jeton: String? = null) {
-        if (!actif || session.etat.value !is EtatSession.Connecte) return
+        if (!actif) return
+        val compte = (session.etat.value as? EtatSession.Connecte)?.utilisateur?.id ?: return
         val j = jeton ?: jeton() ?: return
-        appel { api.inscrireAppareil(AppareilPush(j)) }
+        repeat(ESSAIS) { essai ->
+            if (appel { api.inscrireAppareil(AppareilPush(j)) }.isSuccess || essai == ESSAIS - 1) return
+            delay(ATTENTE_ESSAI_MS shl essai)
+            // Entre-temps déconnecté, ou un autre compte : l'inscription n'a plus lieu d'être.
+            if ((session.etat.value as? EtatSession.Connecte)?.utilisateur?.id != compte) return
+        }
     }
 
     /** Firebase a changé le jeton de ce téléphone. */
@@ -73,5 +96,11 @@ class Push(private val contexte: Context, private val api: MoziikApi, private va
         if (!actif || session.etat.value !is EtatSession.Connecte) return
         val j = jeton() ?: return
         appel { api.retirerAppareil(JetonPush(j)) }
+    }
+
+    private companion object {
+        const val ESSAIS = 3
+        /** 30 secondes, puis 1 minute : le temps qu'un réseau revienne. */
+        const val ATTENTE_ESSAI_MS = 30_000L
     }
 }

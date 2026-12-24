@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -24,6 +25,15 @@ private const val CANAL = "moziik_notifications"
 /** L'extra de l'intention qui ouvre l'app sur la page dont parle la notification. */
 const val EXTRA_LIEN = "com.moziik.app.LIEN"
 
+/** Le canal des notifications du compte, créé une fois ; le recréer ne change pas les réglages de la personne. */
+fun creerCanalNotifications(contexte: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val gestion = contexte.getSystemService(NotificationManager::class.java) ?: return
+    if (gestion.getNotificationChannel(CANAL) == null) {
+        gestion.createNotificationChannel(NotificationChannel(CANAL, contexte.getString(R.string.canal_notifications), NotificationManager.IMPORTANCE_DEFAULT))
+    }
+}
+
 /**
  * Les messages push du site (lib/push.ts) : des données seules, que l'app
  * affiche elle-même, avec son canal, son icône et le lien à ouvrir.
@@ -42,20 +52,18 @@ class ServicePush : FirebaseMessagingService() {
         val titre = donnees["titre"].orEmpty().ifBlank { "Moziik" }
         val texte = donnees["message"].orEmpty()
         val lien = donnees["lien"].orEmpty()
-        // La cloche de l'en-tête suit, si l'app est ouverte.
-        conteneur.portee.launch { conteneur.notifications.actualiser() }
+        // La cloche de l'en-tête et le compteur des messages suivent, si l'app est ouverte.
+        conteneur.portee.launch {
+            conteneur.notifications.actualiser()
+            conteneur.messagerie.actualiserNonLus()
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val gestion = getSystemService(NotificationManager::class.java)
-            if (gestion?.getNotificationChannel(CANAL) == null) {
-                gestion?.createNotificationChannel(NotificationChannel(CANAL, getString(R.string.canal_notifications), NotificationManager.IMPORTANCE_DEFAULT))
-            }
-        }
+        creerCanalNotifications(this)
         val ouvrir = PendingIntent.getActivity(
             this,
             lien.hashCode(),

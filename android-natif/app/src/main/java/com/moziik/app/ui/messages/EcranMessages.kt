@@ -282,6 +282,8 @@ fun ChoixDestinataire(
             val r = c.messagerie.destinataires(terme)
             personnes = r.personnes
             recents = r.recents
+            // Une recherche réussie efface l'erreur d'une précédente : elle ne doit pas rester affichée.
+            erreur = null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

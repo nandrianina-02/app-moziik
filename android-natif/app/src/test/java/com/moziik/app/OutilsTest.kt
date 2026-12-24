@@ -31,6 +31,11 @@ class OutilsTest {
         assertNull(messageDuCorps(null))
         assertEquals("Moziik ne répond pas pour le moment. Réessaie dans un instant.", messageErreur(ErreurApi(502, null)))
         assertEquals("Connexion impossible. Vérifie ton réseau et réessaie.", messageErreur(IOException()))
+        // Le message du site s'affiche ; un code technique, jamais.
+        assertEquals("Ce compte a été suspendu.", messageErreur(ErreurApi(403, "Ce compte a été suspendu.")))
+        assertEquals("Tu n'as pas accès à ce contenu.", messageErreur(ErreurApi(403, "EMAIL_NOT_VERIFIED")))
+        assertEquals("Moziik met trop de temps à répondre. Réessaie dans un instant.", messageErreur(java.net.SocketTimeoutException()))
+        assertEquals("Réponse inattendue de Moziik. Réessaie dans un instant.", messageErreur(kotlinx.serialization.SerializationException("<html>")))
     }
 
     @Test

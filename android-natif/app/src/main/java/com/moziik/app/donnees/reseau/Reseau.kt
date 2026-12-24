@@ -12,7 +12,6 @@ import okhttp3.Response
 import okhttp3.Route
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
-import java.io.IOException
 import java.util.concurrent.TimeUnit
 import java.io.File
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -26,10 +25,18 @@ val JsonMoziik = Json {
 
 private val TYPE_JSON = "application/json; charset=utf-8".toMediaType()
 
-/** Pose le jeton d'accès sur chaque requête vers le site, s'il y a une session. */
-class AjoutJeton(private val stockage: StockageSession) : Interceptor {
+/**
+ * Pose le jeton d'accès sur chaque requête vers le site, s'il y a une session.
+ *
+ * `hote` : seul l'hôte du site reçoit le jeton. Le même client télécharge
+ * aussi des pochettes chez Cloudinary ou Google ; leur envoyer le jeton du
+ * compte le livrerait à un tiers, et un 401 de leur part déclenchait un
+ * renouvellement inutile. Null (tests) : toutes les requêtes.
+ */
+class AjoutJeton(private val stockage: StockageSession, private val hote: String? = null) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val requete = chain.request()
+        if (hote != null && requete.url.host != hote) return chain.proceed(requete)
         val jeton = stockage.lire()?.accessToken
         if (jeton == null || requete.header("Authorization") != null) return chain.proceed(requete)
         return chain.proceed(requete.newBuilder().header("Authorization", "Bearer $jeton").build())
@@ -98,7 +105,10 @@ fun renouvellementPar(client: OkHttpClient, site: String): (String) -> Renouvele
                 else -> Renouveler.Echec
             }
         }
-    } catch (e: IOException) {
+    } catch (e: Exception) {
+        // Pas seulement IOException : une page HTML de portail Wi-Fi rendue en 200 fait
+        // échouer le décodage. Une autre exception sortirait de l'authentificateur et,
+        // sur le fil d'OkHttp, ferait tomber toute l'application.
         Renouveler.Echec
     }
 }
@@ -122,7 +132,7 @@ class Reseau(site: String, stockage: StockageSession, cache: File? = null) {
 
     val client: OkHttpClient = base.newBuilder()
         .apply { cacheHorsLigne?.let { addInterceptor(it) } }
-        .addInterceptor(AjoutJeton(stockage))
+        .addInterceptor(AjoutJeton(stockage, site.toHttpUrlOrNull()?.host))
         .authenticator(RenouvellementJeton(stockage, renouvellementPar(base, site)))
         .build()
 

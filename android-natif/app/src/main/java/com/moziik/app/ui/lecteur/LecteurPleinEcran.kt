@@ -799,6 +799,9 @@ internal fun BoutonAime(courant: TitreLu, taille: Dp = 44.dp, icone: Dp = 22.dp)
     var aimeParGeste by remember(courant.id) { mutableStateOf(false) }
     // Un double toucher envoyait deux bascules au site, qui s'annulaient : une seule à la fois.
     var envoi by remember(courant.id) { mutableStateOf(false) }
+    // Les gestes faits sur ce cœur : l'état lu au site ne doit pas écraser un geste fait
+    // pendant sa lecture (appui rapide au changement de titre), plus récent que lui.
+    val gestes = remember(courant.id) { intArrayOf(0) }
     val portee = rememberCoroutineScope()
     // Relu aussi à chaque changement de la bibliothèque : le cœur du mini-lecteur, resté composé
     // sous le plein écran, suit un j'aime donné dans l'autre ou depuis le menu d'un titre.
@@ -807,7 +810,8 @@ internal fun BoutonAime(courant: TitreLu, taille: Dp = 44.dp, icone: Dp = 22.dp)
         if (!connecte) {
             aime = false
         } else {
-            appel { c.reseau.api.aime(courant.id).liked }.onSuccess { aime = it }
+            val depart = gestes[0]
+            appel { c.reseau.api.aime(courant.id).liked }.onSuccess { if (gestes[0] == depart && !envoi) aime = it }
         }
     }
     Box(
@@ -820,6 +824,7 @@ internal fun BoutonAime(courant: TitreLu, taille: Dp = 44.dp, icone: Dp = 22.dp)
                     return@clickable
                 }
                 if (envoi) return@clickable
+                gestes[0]++
                 val avant = aime
                 aime = !avant
                 aimeParGeste = !avant

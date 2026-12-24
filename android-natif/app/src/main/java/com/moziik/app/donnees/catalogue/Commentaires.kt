@@ -80,7 +80,39 @@ object FilsDeCommentaires {
 
 /** Les commentaires d'un titre ou d'un album (H1). */
 class Commentaires(private val api: MoziikApi) {
-    suspend fun duTitre(id: String): List<Commentaire> = appel { api.commentaires(id).comments }.getOrThrow()
+    /** `luLe` : instant de la lecture au site (System.nanoTime), null si jamais lue ainsi. */
+    private class EnMemoire(val liste: List<Commentaire>, val luLe: Long?)
+
+    /**
+     * Les listes des derniers titres consultés : le bloc des commentaires, qui
+     * sort de l'écran et y revient au défilement d'une fiche, les montre aussitôt
+     * au lieu de se recharger. Bornée, la plus ancienne consultée part la première.
+     */
+    private val memoire = object : LinkedHashMap<String, EnMemoire>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, EnMemoire>?) = size > TITRES_EN_MEMOIRE
+    }
+
+    suspend fun duTitre(id: String): List<Commentaire> =
+        appel { api.commentaires(id).comments }.getOrThrow().also { garder(id, it, lue = true) }
+
+    /** La dernière liste connue d'un titre, ou null s'il n'est plus (ou pas encore) en mémoire. */
+    fun enMemoire(titreId: String): List<Commentaire>? = synchronized(memoire) { memoire[titreId]?.liste }
+
+    /** Lue au site il y a moins de [FRAICHEUR_NS] : inutile de la relire déjà. */
+    fun recente(titreId: String): Boolean = synchronized(memoire) {
+        memoire[titreId]?.luLe?.let { System.nanoTime() - it < FRAICHEUR_NS } == true
+    }
+
+    /**
+     * Met la liste à jour après un geste fait dans l'app (publication,
+     * suppression) ; `lue` : elle vient d'être lue au site, sa fraîcheur repart.
+     */
+    fun garder(titreId: String, liste: List<Commentaire>, lue: Boolean = false) {
+        synchronized(memoire) {
+            val luLe = if (lue) System.nanoTime() else memoire[titreId]?.luLe
+            memoire[titreId] = EnMemoire(liste, luLe)
+        }
+    }
 
     suspend fun delAlbum(id: String): ListeCommentaires = appel { api.commentairesAlbum(id) }.getOrThrow()
 
@@ -90,5 +122,11 @@ class Commentaires(private val api: MoziikApi) {
 
     suspend fun supprimer(id: String) {
         appel { api.supprimerCommentaire(id) }.getOrThrow()
+    }
+
+    private companion object {
+        const val TITRES_EN_MEMOIRE = 20
+        /** Au-delà, la liste gardée s'affiche tout de suite, puis est relue sans bruit. */
+        const val FRAICHEUR_NS = 30_000_000_000L
     }
 }

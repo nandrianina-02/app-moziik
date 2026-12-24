@@ -87,7 +87,9 @@ fun BlocCommentaires(
     val moi = (session as? EtatSession.Connecte)?.utilisateur
     val gardees by c.horsLigne.actions.actions.collectAsStateWithLifecycle()
     val enAttente = gardees.filterIsInstance<ActionGardee.Commentaire>().filter { it.titreId == titreId }
-    var liste by remember(titreId) { mutableStateOf<List<Commentaire>?>(null) }
+    // La dernière liste connue s'affiche tout de suite : pas de rechargement visible quand le bloc
+    // revient à l'écran au défilement de la fiche.
+    var liste by remember(titreId) { mutableStateOf(c.commentaires.enMemoire(titreId)) }
     var erreur by remember(titreId) { mutableStateOf<String?>(null) }
     var essai by remember { mutableStateOf(0) }
     // Gardé si le bloc sort de l'écran au défilement de la fiche : on ne perd pas un commentaire en cours d'écriture.
@@ -97,8 +99,13 @@ fun BlocCommentaires(
     var envoi by remember { mutableStateOf(false) }
     var aSupprimer by remember { mutableStateOf<Commentaire?>(null) }
 
-    // Relu au premier affichage, puis quand des commentaires gardés hors connexion sont partis.
+    // Relu au premier affichage (sauf liste lue il y a peu), puis quand des commentaires gardés
+    // hors connexion sont partis, ou sur « Réessayer ».
+    val premiereLecture = remember(titreId) { booleanArrayOf(true) }
     LaunchedEffect(titreId, essai, enAttente.size) {
+        val dejaFraiche = premiereLecture[0] && liste != null && c.commentaires.recente(titreId)
+        premiereLecture[0] = false
+        if (dejaFraiche) return@LaunchedEffect
         erreur = null
         runCatching { c.commentaires.duTitre(titreId) }
             .onSuccess { liste = it }
@@ -116,6 +123,7 @@ fun BlocCommentaires(
             runCatching { c.commentaires.publier(titreId, propre, moment, parent) }
                 .onSuccess { nouveau ->
                     liste = listOf(nouveau) + liste.orEmpty()
+                    liste?.let { c.commentaires.garder(titreId, it) }
                     texte = ""
                     reponseA = null
                 }
@@ -211,7 +219,10 @@ fun BlocCommentaires(
                 portee.launch {
                     runCatching { c.commentaires.supprimer(cible.id) }
                         // Le site garde les réponses d'un commentaire supprimé : on les masque ici.
-                        .onSuccess { liste = liste.orEmpty().filter { it.id != cible.id && it.parentComment != cible.id } }
+                        .onSuccess {
+                            liste = liste.orEmpty().filter { it.id != cible.id && it.parentComment != cible.id }
+                            liste?.let { l -> c.commentaires.garder(titreId, l) }
+                        }
                         .onFailure { c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
                 }
             },

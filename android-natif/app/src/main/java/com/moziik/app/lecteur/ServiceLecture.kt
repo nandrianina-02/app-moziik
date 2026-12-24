@@ -630,8 +630,8 @@ class ServiceLecture : MediaLibraryService() {
                 c.catalogue.changerUnivers(cible)
                 c.alertes.signaler(
                     AlerteLecture.Message(
-                        if (cible == "christian") "Univers évangélique : l'accueil et la radio suivent votre écoute."
-                        else "Univers général : l'accueil et la radio suivent votre écoute.",
+                        if (cible == "christian") "Univers évangélique : l'accueil et la radio suivent ton écoute."
+                        else "Univers général : l'accueil et la radio suivent ton écoute.",
                         succes = true,
                     ),
                 )

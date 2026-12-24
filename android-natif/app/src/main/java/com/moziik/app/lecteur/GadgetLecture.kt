@@ -144,7 +144,7 @@ class GadgetLecture : AppWidgetProvider() {
             if (etat == null) {
                 // Au repos, le service n'est pas là pour recevoir une touche : le bouton ouvre l'app.
                 v.setTextViewText(R.id.gadget_titre, "Moziik")
-                v.setTextViewText(R.id.gadget_artiste, "Touchez pour écouter")
+                v.setTextViewText(R.id.gadget_artiste, "Touche pour écouter")
                 v.setViewVisibility(R.id.gadget_precedent, View.GONE)
                 v.setViewVisibility(R.id.gadget_suivant, View.GONE)
                 v.setImageViewResource(R.id.gadget_lecture, R.drawable.lucide_play_plein)

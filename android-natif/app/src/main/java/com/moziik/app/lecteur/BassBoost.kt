@@ -80,7 +80,7 @@ enum class NiveauBass(val cle: String, val libelle: String, val description: Str
         "extreme", "Extrême", "Le grave le plus profond : sous-grave appuyé et harmoniques fortes. Toujours sans saturation.",
         ReglageBasses(12.0, 10.0, freqProfondeur = 40.0, qProfondeur = 1.3, subDb = 5.0, clarteDb = -4.5, preGainDb = -7.0, harmoniques = 0.32f),
     ),
-    PERSO("perso", "Personnalisé", "Réglez vous-même la puissance du grave et les harmoniques.", null);
+    PERSO("perso", "Personnalisé", "Règle toi-même la puissance du grave et les harmoniques.", null);
 
     companion object {
         fun de(cle: String?): NiveauBass = entries.firstOrNull { it.cle == cle } ?: OFF

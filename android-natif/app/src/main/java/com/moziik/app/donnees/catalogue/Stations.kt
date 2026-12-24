@@ -25,7 +25,7 @@ data class StationRadio(
 
 val STATIONS = listOf(
     StationRadio("tendances", "Tendances", SourceStation.Tendances, "Ce que tout le monde écoute en ce moment.", 0xFFC63F1C),
-    StationRadio("favoris", "Mes favoris", SourceStation.Favoris, "Les titres que vous avez aimés, en boucle.", 0xFFC0356B),
+    StationRadio("favoris", "Mes favoris", SourceStation.Favoris, "Les titres que tu as aimés, en boucle.", 0xFFC0356B),
     StationRadio("nouveautes", "Nouveautés", SourceStation.Nouveautes, "Les dernières sorties du catalogue.", 0xFF2E5AAC),
     StationRadio("afro", "Afro", SourceStation.DeGenre("Afro"), "Le répertoire afro du catalogue.", 0xFF1B2A4A),
     StationRadio("rock", "Rock", SourceStation.DeGenre("Rock"), "Guitares en avant.", 0xFF5B4FCF),

@@ -180,7 +180,7 @@ fun RangeeSelections(modifier: Modifier = Modifier) {
 
     Column(modifier) {
         Text(if (connecte) "Conçu pour" else "Pour bien commencer", style = Texte.secondaire, color = p.encreAttenuee.compose)
-        Text(if (connecte) nom ?: "vous" else "Les mix Moziik", style = Texte.titreFiche, color = p.encre.compose)
+        Text(if (connecte) nom ?: "toi" else "Les mix Moziik", style = Texte.titreFiche, color = p.encre.compose)
         LazyRow(
             Modifier.padding(top = 12.dp),
             contentPadding = PaddingValues(end = 8.dp),

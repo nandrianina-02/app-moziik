@@ -270,7 +270,7 @@ private fun Bloc(contenu: @Composable () -> Unit) {
 private fun VotreClassement(rang: Int, ecoutes: Int, evolution: Int?, avantTop100: Int) {
     val p = LocalPalette.current
     Bloc {
-        Text("Votre classement", style = Texte.corps.copy(fontWeight = FontWeight.Medium), color = p.accent.compose)
+        Text("Ton classement", style = Texte.corps.copy(fontWeight = FontWeight.Medium), color = p.accent.compose)
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Rang : #$rang", style = Texte.titreSection, color = p.encre.compose)
@@ -288,7 +288,7 @@ private fun VotreClassement(rang: Int, ecoutes: Int, evolution: Int?, avantTop10
             BarreProportion(ecoutes.toFloat() / (ecoutes + avantTop100))
         } else if (rang <= 100) {
             Spacer(Modifier.height(8.dp))
-            Text("Vous êtes dans le Top 100", style = Texte.secondaire.copy(fontWeight = FontWeight.Medium), color = p.verifie.compose)
+            Text("Tu es dans le Top 100", style = Texte.secondaire.copy(fontWeight = FontWeight.Medium), color = p.verifie.compose)
         }
     }
 }

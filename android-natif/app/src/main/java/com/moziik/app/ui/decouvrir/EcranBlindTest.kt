@@ -158,7 +158,7 @@ fun EcranBlindTest(onRetour: () -> Unit, onConnexion: () -> Unit) {
                     }
                 }
                 .onFailure {
-                    erreur = "La partie n'a pas pu être préparée. Vérifiez votre connexion."
+                    erreur = "La partie n'a pas pu être préparée. Vérifie ta connexion."
                     etape = EtapeJeu.Regles
                 }
         }
@@ -233,18 +233,18 @@ private fun Regles(record: Int, erreur: String?, connecte: Boolean, onJouer: () 
         Text("Blind test", style = Texte.titreFiche.copy(fontSize = 30.sp, lineHeight = 36.sp), color = p.encre.compose, modifier = Modifier.apparitionUneFois("titre", 1, vus))
         Spacer(Modifier.height(8.dp))
         Text(
-            "Dix extraits de dix secondes. Trouvez le titre parmi quatre propositions : plus vous répondez vite, plus vous marquez, et les bonnes réponses d'affilée rapportent un bonus.",
+            "Dix extraits de dix secondes. Trouve le titre parmi quatre propositions : plus tu réponds vite, plus tu marques, et les bonnes réponses d'affilée rapportent un bonus.",
             style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.apparitionUneFois("regles", 2, vus),
         )
         if (record > 0) {
-            Text("Votre record : $record points", style = Texte.corpsFort, color = p.accent.compose, modifier = Modifier.padding(top = 16.dp).apparitionUneFois("record", 3, vus))
+            Text("Ton record : $record points", style = Texte.corpsFort, color = p.accent.compose, modifier = Modifier.padding(top = 16.dp).apparitionUneFois("record", 3, vus))
         }
         erreur?.let { Text(it, style = Texte.secondaire, color = p.danger.compose, modifier = Modifier.padding(top = 12.dp)) }
         Spacer(Modifier.height(28.dp))
         if (connecte) {
             BoutonPrincipal("Jouer", onJouer, Modifier.apparitionUneFois("jouer", 4, vus))
         } else {
-            Text("Connectez-vous pour jouer : les extraits utilisent votre compte.", style = Texte.corps, color = p.encreAttenuee.compose)
+            Text("Connecte-toi pour jouer : les extraits utilisent ton compte.", style = Texte.corps, color = p.encreAttenuee.compose)
             Spacer(Modifier.height(12.dp))
             BoutonPrincipal("Se connecter", onConnexion)
         }

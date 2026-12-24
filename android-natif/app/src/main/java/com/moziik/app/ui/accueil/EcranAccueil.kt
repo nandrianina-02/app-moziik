@@ -112,10 +112,10 @@ import com.moziik.app.ui.composants.SqueletteAccueil
 
 /** Sous-titres des sections, repris de components/home/sectionMeta.ts. */
 private val SOUS_TITRES = mapOf(
-    "recently_played" to "Reprenez là où vous vous êtes arrêté",
+    "recently_played" to "Reprends là où tu t'es arrêté",
     "new_releases" to "Les derniers titres ajoutés",
-    "recommendations" to "Sélectionnés d'après vos écoutes",
-    "genres" to "Choisissez une ambiance",
+    "recommendations" to "Sélectionnés d'après tes écoutes",
+    "genres" to "Choisis une ambiance",
     "playlists" to "Les playlists les plus écoutées",
     "albums" to "À découvrir en ce moment",
 )
@@ -272,7 +272,7 @@ private fun MentionReprise() {
     Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(6.dp).alpha(opacite).clip(CircleShape).background(p.accent.compose))
         Spacer(Modifier.width(8.dp))
-        Text("Affichage de votre dernière visite — mise à jour en cours…", style = Texte.secondaire, color = p.encreAttenuee.compose)
+        Text("Affichage de ta dernière visite — mise à jour en cours…", style = Texte.secondaire, color = p.encreAttenuee.compose)
     }
 }
 

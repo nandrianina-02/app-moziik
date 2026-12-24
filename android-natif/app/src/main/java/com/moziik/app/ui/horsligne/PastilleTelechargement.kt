@@ -63,7 +63,6 @@ fun PastilleTelechargement(titre: Titre, modifier: Modifier = Modifier, taille: 
     val presents by c.horsLigne.telechargements.titres.collectAsStateWithLifecycle()
     val attente by c.horsLigne.attente.collectAsStateWithLifecycle()
     val avancements by c.horsLigne.telechargements.enCours.collectAsStateWithLifecycle()
-    var retrait by remember { mutableStateOf(false) }
     val etat = when {
         presents.any { it.id == titre.id } -> EtatPastille.Fait
         titre.id in attente || titre.id in avancements -> EtatPastille.EnCours(avancements[titre.id])
@@ -79,23 +78,9 @@ fun PastilleTelechargement(titre: Titre, modifier: Modifier = Modifier, taille: 
         },
         taille = taille,
         modifier = modifier,
-        onClick = {
-            if (etat == EtatPastille.Fait) retrait = true
-            else portee.launch { reagirAuRefus(c.horsLigne.basculer(titre), c, nav) }
-        },
+        // Un retrait se rattrape par « Annuler » sur la barre qui suit : plus de confirmation avant.
+        onClick = { portee.launch { reagirAuRefus(c.horsLigne.basculer(titre), c, nav) } },
     )
-    if (retrait) {
-        Confirmation(
-            titre = "Retirer ce téléchargement ?",
-            texte = "« ${titre.title} » ne sera plus disponible hors connexion.",
-            action = "Retirer",
-            onConfirmer = {
-                portee.launch { c.horsLigne.basculer(titre) }
-                retrait = false
-            },
-            onFermer = { retrait = false },
-        )
-    }
 }
 
 /**

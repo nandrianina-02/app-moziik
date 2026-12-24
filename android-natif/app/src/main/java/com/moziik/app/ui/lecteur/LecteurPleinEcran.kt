@@ -481,11 +481,11 @@ internal fun ChoixEnsemble(onFermer: () -> Unit) {
             when (val e = ensemble) {
                 EtatEnsemble.Aucun -> {
                     Text(
-                        "Lancez une écoute et partagez son code : vos amis entendent la même musique au même moment, chacun sur son téléphone.",
+                        "Lance une écoute et partage son code : tes amis entendent la même musique au même moment, chacun sur son téléphone.",
                         style = Texte.secondaire, color = p.encreAttenuee.compose, modifier = Modifier.padding(top = 4.dp, bottom = 16.dp),
                     )
                     if (session !is com.moziik.app.donnees.session.EtatSession.Connecte) {
-                        Text("Connectez-vous pour écouter à plusieurs.", style = Texte.corps, color = p.encreAttenuee.compose)
+                        Text("Connecte-toi pour écouter à plusieurs.", style = Texte.corps, color = p.encreAttenuee.compose)
                     } else {
                         BoutonPrincipal("Lancer une écoute", {
                             enCours = true
@@ -514,10 +514,10 @@ internal fun ChoixEnsemble(onFermer: () -> Unit) {
                     }
                 }
                 is EtatEnsemble.Hote -> {
-                    Text("Votre code", style = Texte.secondaire, color = p.encreAttenuee.compose, modifier = Modifier.padding(top = 12.dp))
+                    Text("Ton code", style = Texte.secondaire, color = p.encreAttenuee.compose, modifier = Modifier.padding(top = 12.dp))
                     Text(e.code, style = Texte.titreFiche.copy(fontSize = 40.sp, letterSpacing = 6.sp), color = p.accent.compose)
                     Text(
-                        if (e.participants == 0) "Personne n'a encore rejoint." else "${e.participants} personne${if (e.participants > 1) "s" else ""} vous écoute${if (e.participants > 1) "nt" else ""}.",
+                        if (e.participants == 0) "Personne n'a encore rejoint." else "${e.participants} personne${if (e.participants > 1) "s" else ""} t'écoute${if (e.participants > 1) "nt" else ""}.",
                         style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.padding(bottom = 16.dp),
                     )
                     BoutonPrincipal("Partager le code", {
@@ -532,7 +532,7 @@ internal fun ChoixEnsemble(onFermer: () -> Unit) {
                 }
                 is EtatEnsemble.Invite -> {
                     Text(
-                        "Vous écoutez avec ${e.hote}. Sa musique, sa position, ses pauses : votre lecteur suit le sien.",
+                        "Tu écoutes avec ${e.hote}. Sa musique, sa position, ses pauses : ton lecteur suit le sien.",
                         style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
                     )
                     Text(

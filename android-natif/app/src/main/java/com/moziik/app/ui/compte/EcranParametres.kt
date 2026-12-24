@@ -1,5 +1,7 @@
 package com.moziik.app.ui.compte
 
+import com.moziik.app.donnees.compte.EtatMiseAJour
+import com.moziik.app.donnees.compte.InstallationMiseAJour
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -151,11 +153,35 @@ fun EcranParametres(onRetour: () -> Unit, onOuvrir: (String) -> Unit) {
             }
         }
         Section("À propos", 5) {
+            val etatMaj by InstallationMiseAJour.etat.collectAsStateWithLifecycle()
             Ligne(
                 R.drawable.lucide_info, "Version ${BuildConfig.VERSION_NAME}",
-                if (verification) "Recherche d'une mise à jour…" else "Rechercher une mise à jour",
-                enCours = verification,
+                when (val e = etatMaj) {
+                    is EtatMiseAJour.EnCours ->
+                        "Téléchargement de la version ${e.version}" + if (e.avancement >= 0f) " : ${(e.avancement * 100).toInt()} %" else "…"
+                    is EtatMiseAJour.Prete -> "Version ${e.version} prête : touche pour l'installer"
+                    is EtatMiseAJour.Echec -> "Téléchargement interrompu : touche pour réessayer"
+                    EtatMiseAJour.Repos -> if (verification) "Recherche d'une mise à jour…" else "Rechercher une mise à jour"
+                },
+                enCours = verification || etatMaj is EtatMiseAJour.EnCours,
             ) {
+                when (val e = etatMaj) {
+                    is EtatMiseAJour.EnCours -> {
+                        c.alertes.signaler(AlerteLecture.Message("Le téléchargement continue en arrière-plan : une notification te préviendra."))
+                        return@Ligne
+                    }
+                    is EtatMiseAJour.Prete -> {
+                        if (!InstallationMiseAJour.installer(contexte, e.fichier)) {
+                            c.alertes.signaler(AlerteLecture.Message("Autorise Moziik à installer des applications, puis touche de nouveau cette ligne."))
+                        }
+                        return@Ligne
+                    }
+                    is EtatMiseAJour.Echec -> {
+                        InstallationMiseAJour.lancer(contexte, com.moziik.app.donnees.compte.VersionDisponible(e.version, e.adresse, e.tailleMo))
+                        return@Ligne
+                    }
+                    EtatMiseAJour.Repos -> Unit
+                }
                 if (verification) return@Ligne
                 // Sans réseau, les deux sources se taisent : « à jour » serait une fausse réponse.
                 if (!c.reglages.reseauDisponible()) {
@@ -169,7 +195,9 @@ fun EcranParametres(onRetour: () -> Unit, onOuvrir: (String) -> Unit) {
                     if (nouvelle == null) {
                         c.alertes.signaler(AlerteLecture.Message("Moziik est à jour.", succes = true))
                     } else {
-                        ouvrirLien(contexte, nouvelle.adresse, p.base.compose.toArgb())
+                        // Téléchargée dans l'app, en arrière-plan, au lieu du navigateur.
+                        InstallationMiseAJour.lancer(contexte, nouvelle)
+                        c.alertes.signaler(AlerteLecture.Message("Moziik ${nouvelle.version} se télécharge en arrière-plan : une notification te préviendra.", succes = true))
                     }
                 }
             }

@@ -2,6 +2,8 @@
 
 package com.moziik.app.ui.coquille
 
+import com.moziik.app.donnees.compte.EtatMiseAJour
+import com.moziik.app.donnees.compte.InstallationMiseAJour
 import com.moziik.app.ui.selections.EcranSelection
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -134,6 +136,7 @@ import com.moziik.app.ui.LIEN_RECHERCHE
 import com.moziik.app.ui.LIEN_TELECHARGEMENTS
 import com.moziik.app.ui.LIEN_BANDE_SON
 import com.moziik.app.ui.LIEN_MISE_A_JOUR
+import com.moziik.app.ui.LIEN_MISE_A_JOUR_PRETE
 import com.moziik.app.ui.compte.PARAMETRES_REVEIL
 import com.moziik.app.ui.compte.EcranReveil
 import com.moziik.app.ui.decouvrir.EcranBlindTest
@@ -280,24 +283,83 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
     var versionVerifiee by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (versionVerifiee) return@LaunchedEffect
-        nouvelle = c.miseAJour.disponible()
+        // Déjà en téléchargement ou prête : c'est la fenêtre « prête à installer » qui parlera.
+        nouvelle = c.miseAJour.disponible()?.takeIf { v ->
+            when (val e = InstallationMiseAJour.etat.value) {
+                is EtatMiseAJour.EnCours -> e.version != v.version
+                is EtatMiseAJour.Prete -> e.version != v.version
+                else -> true
+            }
+        }
         versionVerifiee = true
     }
     val contexteCoquille = androidx.compose.ui.platform.LocalContext.current
     nouvelle?.let { v ->
         com.moziik.app.ui.menus.Confirmation(
             titre = "Nouvelle version de Moziik",
-            texte = "La version ${v.version}${v.tailleMo?.let { t -> " (" + String.format(java.util.Locale.FRANCE, "%.1f", t) + " Mo)" }.orEmpty()} est disponible. Elle s'installe par-dessus celle-ci : tes titres téléchargés et ton compte sont gardés.",
+            texte = "La version ${v.version}${v.tailleMo?.let { t -> " (" + String.format(java.util.Locale.FRANCE, "%.1f", t) + " Mo)" }.orEmpty()} est disponible. Elle se télécharge dans l'app, même écran éteint, puis s'installe par-dessus celle-ci : tes titres téléchargés et ton compte sont gardés.",
             action = "Télécharger",
+            danger = false,
             onConfirmer = {
                 nouvelle = null
-                com.moziik.app.ui.ouvrirLien(contexteCoquille, v.adresse, p.base.enArgb().toInt())
+                InstallationMiseAJour.lancer(contexteCoquille, v)
+                c.alertes.signaler(AlerteLecture.Message("Téléchargement de la mise à jour en cours. Tu peux continuer à écouter : une notification te préviendra.", succes = true))
             },
             onFermer = {
                 c.miseAJour.ignorer(v.version)
                 nouvelle = null
             },
         )
+    }
+    // La mise à jour téléchargée en arrière-plan : proposée une fois par version dans la
+    // session, puis par sa notification ou par les Paramètres.
+    val etatMaj by InstallationMiseAJour.etat.collectAsStateWithLifecycle()
+    var majProposee by rememberSaveable { mutableStateOf<String?>(null) }
+    // L'autorisation d'installer manquait : la page d'Android s'est ouverte, l'installation
+    // reprend au retour si elle a été donnée.
+    var installerAuRetour by rememberSaveable { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        if (!installerAuRetour) return@LifecycleEventEffect
+        installerAuRetour = false
+        val prete = InstallationMiseAJour.etat.value as? EtatMiseAJour.Prete ?: return@LifecycleEventEffect
+        if (InstallationMiseAJour.peutInstaller(contexteCoquille)) InstallationMiseAJour.installer(contexteCoquille, prete.fichier)
+        else c.alertes.signaler(AlerteLecture.Message("Sans cette autorisation, Android ne peut pas installer la mise à jour."))
+    }
+    val installer: (EtatMiseAJour.Prete) -> Unit = { prete ->
+        if (!InstallationMiseAJour.installer(contexteCoquille, prete.fichier)) installerAuRetour = true
+    }
+    when (val e = etatMaj) {
+        is EtatMiseAJour.Prete -> if (majProposee != e.version && !c.miseAJour.installationRepoussee(e.version)) {
+            com.moziik.app.ui.menus.Confirmation(
+                titre = "Moziik ${e.version} est prête",
+                texte = "La mise à jour est téléchargée. Android va te demander de confirmer l'installation ; ton compte et tes téléchargements sont gardés.",
+                action = "Installer",
+                danger = false,
+                onConfirmer = {
+                    majProposee = e.version
+                    installer(e)
+                },
+                // « Annuler » : plus proposée au lancement ; la notification et les Paramètres restent.
+                onFermer = {
+                    majProposee = e.version
+                    c.miseAJour.repousserInstallation(e.version)
+                },
+            )
+        }
+        is EtatMiseAJour.Echec -> if (majProposee != "echec-${e.version}") {
+            com.moziik.app.ui.menus.Confirmation(
+                titre = "Téléchargement interrompu",
+                texte = "La mise à jour ${e.version} n'a pas pu être téléchargée. Vérifie ta connexion, puis réessaie : la partie déjà reçue est gardée.",
+                action = "Réessayer",
+                danger = false,
+                onConfirmer = {
+                    majProposee = null
+                    InstallationMiseAJour.lancer(contexteCoquille, com.moziik.app.donnees.compte.VersionDisponible(e.version, e.adresse, e.tailleMo))
+                },
+                onFermer = { majProposee = "echec-${e.version}" },
+            )
+        }
+        else -> Unit
     }
     // Une notification touchée : la page dont elle parle, ou la liste des notifications.
     val lienEntrant by c.lienEntrant.collectAsStateWithLifecycle()
@@ -309,7 +371,31 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
             LIEN_RECHERCHE -> return@LaunchedEffect aller(Destination.RECHERCHE)
             LIEN_TELECHARGEMENTS -> return@LaunchedEffect aller(Destination.MA_ZONE)
             // La notification « Nouvelle version » : la fenêtre revient, même écartée plus tôt.
+            // « Moziik X est prête » : l'installation s'ouvre aussitôt.
+            LIEN_MISE_A_JOUR_PRETE -> {
+                when (val e = InstallationMiseAJour.etat.value) {
+                    is EtatMiseAJour.Prete -> {
+                        majProposee = e.version
+                        installer(e)
+                    }
+                    else -> c.alertes.signaler(AlerteLecture.Message("Cette mise à jour n'est plus disponible. Recherche-la depuis les Paramètres."))
+                }
+                return@LaunchedEffect
+            }
             LIEN_MISE_A_JOUR -> {
+                // La notification d'avancement ou d'échec : l'état du téléchargement prime.
+                when (val e = InstallationMiseAJour.etat.value) {
+                    is EtatMiseAJour.EnCours -> {
+                        val pourcent = if (e.avancement >= 0f) " (${(e.avancement * 100).toInt()} %)" else ""
+                        c.alertes.signaler(AlerteLecture.Message("Téléchargement de Moziik ${e.version} en cours$pourcent."))
+                        return@LaunchedEffect
+                    }
+                    is EtatMiseAJour.Prete, is EtatMiseAJour.Echec -> {
+                        majProposee = null
+                        return@LaunchedEffect
+                    }
+                    EtatMiseAJour.Repos -> Unit
+                }
                 nouvelle = runCatching { c.miseAJour.disponible(demandee = true) }.getOrNull()
                 if (nouvelle == null) c.alertes.signaler(AlerteLecture.Message("Tu as déjà la dernière version de Moziik.", succes = true))
                 return@LaunchedEffect

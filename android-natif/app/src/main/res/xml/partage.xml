@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Seul le dossier des cartes de partage est prêté aux autres applications. -->
+<!-- Les cartes de partage, et la mise à jour prêtée à l'installateur. -->
 <paths>
     <cache-path name="partage" path="partage/" />
+    <!-- La nouvelle version téléchargée dans l'app, prêtée à l'installateur d'Android. -->
+    <cache-path name="maj" path="maj/" />
 </paths>

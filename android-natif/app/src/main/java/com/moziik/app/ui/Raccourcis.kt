@@ -20,6 +20,8 @@ const val LIEN_BANDE_SON = "app:bande-son"
 const val LIEN_TELECHARGEMENTS = "app:telechargements"
 /** La notification « Nouvelle version » (VerificationMiseAJour) : rouvre la fenêtre de mise à jour. */
 const val LIEN_MISE_A_JOUR = "app:mise-a-jour"
+/** La notification « Moziik X est prête » (TravailMiseAJour) : lance l'installation. */
+const val LIEN_MISE_A_JOUR_PRETE = "app:mise-a-jour-prete"
 
 /**
  * Les raccourcis de l'icône de l'app (appui long sur l'icône) : rechercher,

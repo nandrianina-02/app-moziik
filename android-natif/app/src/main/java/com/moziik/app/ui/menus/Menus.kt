@@ -670,7 +670,15 @@ fun DialoguePlaylist(
 
 /** Une confirmation avant une action définitive (supprimer une playlist, F10). */
 @Composable
-fun Confirmation(titre: String, texte: String, action: String, onConfirmer: () -> Unit, onFermer: () -> Unit) {
+fun Confirmation(
+    titre: String,
+    texte: String,
+    action: String,
+    onConfirmer: () -> Unit,
+    onFermer: () -> Unit,
+    /** Faux pour une action qui ne détruit rien (télécharger, installer) : l'accent au lieu du rouge. */
+    danger: Boolean = true,
+) {
     val p = LocalPalette.current
     Dialog(onDismissRequest = onFermer) {
         Column(
@@ -681,7 +689,7 @@ fun Confirmation(titre: String, texte: String, action: String, onConfirmer: () -
             Text(texte, style = Texte.corps, color = p.encreAttenuee.compose)
             Spacer(Modifier.height(20.dp))
             Box(
-                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(p.rayon.dp)).background(p.danger.compose).clickable(role = Role.Button, onClick = onConfirmer),
+                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(p.rayon.dp)).background(if (danger) p.danger.compose else p.accent.compose).clickable(role = Role.Button, onClick = onConfirmer),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(action, style = Texte.corpsFort, color = p.base.compose)

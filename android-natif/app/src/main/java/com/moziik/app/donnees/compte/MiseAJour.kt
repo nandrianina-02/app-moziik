@@ -120,6 +120,13 @@ class MiseAJour(
         preferences.edit().putString("annoncee", version).apply()
     }
 
+    /** Une version téléchargée dont on a repoussé l'installation : plus de fenêtre au lancement. */
+    fun installationRepoussee(version: String): Boolean = preferences.getString("installation-repoussee", null) == version
+
+    fun repousserInstallation(version: String) {
+        preferences.edit().putString("installation-repoussee", version).apply()
+    }
+
     /** « Plus tard » : on ne reparle de cette version qu'à la suivante. */
     fun ignorer(version: String) {
         preferences.edit().putString("ignoree", version).apply()

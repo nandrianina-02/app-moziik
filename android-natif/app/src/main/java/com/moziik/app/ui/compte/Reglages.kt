@@ -175,22 +175,15 @@ fun EcranProfil(nomInitial: String, nomUtilisateurInitial: String?, onRetour: ()
                 Text("Visible sur ton profil et dans les messages.", style = Texte.secondaire, color = LocalPalette.current.encreAttenuee.compose)
             }
         }
-        ChampTexte(nom, { nom = it.take(80) }, "Nom affiché", R.drawable.lucide_user, saisie = Saisie.NOM)
-        Spacer(Modifier.height(14.dp))
-        ChampTexte(pseudo, { pseudo = it.lowercase().take(20) }, "Nom d'utilisateur", R.drawable.lucide_user_round_pen, indication = "lettres, chiffres, point, tiret bas")
-        Text(
-            "C'est l'adresse de ton profil public et ton nom dans les messages (@${pseudo.ifBlank { "…" }}).",
-            style = Texte.secondaire, color = LocalPalette.current.encreAttenuee.compose, modifier = Modifier.padding(top = 6.dp),
-        )
-        MessageErreur(erreur, Modifier.padding(top = 12.dp))
-        Spacer(Modifier.height(20.dp))
-        BoutonPrincipal("Enregistrer", {
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        val enregistrer: () -> Unit = {
             erreur = when {
                 nom.isBlank() -> "Le nom est requis."
                 pseudo.isNotBlank() && !Regex("^[a-z0-9._]{3,20}$").matches(pseudo) -> "Le nom d'utilisateur fait de 3 à 20 caractères : lettres minuscules, chiffres, point ou tiret bas."
                 else -> null
             }
             if (erreur == null && !enCours) {
+                focus.clearFocus()
                 enCours = true
                 portee.launch {
                     try {
@@ -206,7 +199,23 @@ fun EcranProfil(nomInitial: String, nomUtilisateurInitial: String?, onRetour: ()
                     enCours = false
                 }
             }
-        }, enCours = enCours)
+        }
+        ChampTexte(
+            nom, { nom = it.take(80) }, "Nom affiché", R.drawable.lucide_user, saisie = Saisie.NOM,
+            onValider = { focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) },
+        )
+        Spacer(Modifier.height(14.dp))
+        ChampTexte(
+            pseudo, { pseudo = it.lowercase().take(20) }, "Nom d'utilisateur", R.drawable.lucide_user_round_pen, indication = "lettres, chiffres, point, tiret bas",
+            actionClavier = androidx.compose.ui.text.input.ImeAction.Done, onValider = enregistrer,
+        )
+        Text(
+            "C'est l'adresse de ton profil public et ton nom dans les messages (@${pseudo.ifBlank { "…" }}).",
+            style = Texte.secondaire, color = LocalPalette.current.encreAttenuee.compose, modifier = Modifier.padding(top = 6.dp),
+        )
+        MessageErreur(erreur, Modifier.padding(top = 12.dp))
+        Spacer(Modifier.height(20.dp))
+        BoutonPrincipal("Enregistrer", enregistrer, enCours = enCours)
     }
 }
 
@@ -369,7 +378,9 @@ fun EcranAbonnement(onRetour: () -> Unit) {
     val contexte = LocalContext.current
     var etat by remember { mutableStateOf<EtatAbonnement?>(null) }
     var erreur by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
+    var essai by remember { mutableStateOf(0) }
+    LaunchedEffect(essai) {
+        erreur = null
         try {
             etat = c.compte.abonnement()
         } catch (e: CancellationException) {
@@ -380,6 +391,7 @@ fun EcranAbonnement(onRetour: () -> Unit) {
     }
     PageReglage("Abonnement", onRetour) {
         MessageErreur(erreur)
+        if (erreur != null && etat == null) LienTexte("Réessayer", { essai++ }, Modifier.padding(top = 6.dp))
         val e = etat
         if (e == null && erreur == null) {
             Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Egaliseur(hauteur = 18.dp) }

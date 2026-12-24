@@ -31,6 +31,7 @@ import com.moziik.app.donnees.catalogue.Titre
 import com.moziik.app.lecteur.AlerteLecture
 import com.moziik.app.ui.composants.Icone
 import com.moziik.app.ui.composants.pressable
+import com.moziik.app.ui.composants.pulsation
 import com.moziik.app.ui.composants.rememberTeintePochette
 import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.menus.Confirmation
@@ -173,6 +174,9 @@ private fun Pastille(pochette: String?, etat: EtatPastille, description: String,
     val fond by animateColorAsState(teinte ?: VOILE, tween(200), label = "teinte")
     Box(
         modifier
+            // Le téléchargement vient de finir : la pastille enfle un instant en passant à la coche.
+            // Un titre déjà gardé à l'affichage ne pulse pas (première composition ignorée).
+            .pulsation(etat == EtatPastille.Fait)
             .size(taille)
             .clip(CircleShape)
             .background(fond)

@@ -50,6 +50,7 @@ import com.moziik.app.ui.composants.Icone
 import com.moziik.app.ui.composants.LienTexte
 import com.moziik.app.ui.composants.MessageErreur
 import com.moziik.app.ui.composants.Pochette
+import com.moziik.app.ui.composants.pressable
 import com.moziik.app.ui.composants.Puce
 import com.moziik.app.ui.composants.duree
 import com.moziik.app.ui.conteneur
@@ -120,7 +121,10 @@ fun ComposerAvecIA(onFermer: () -> Unit) {
         val prop = proposition
         if (prop == null) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-                ChampTexte(demande, { demande = it.take(400) }, "Ta playlist idéale", R.drawable.lucide_sparkles, indication = "Une ambiance, un moment, un style…", onValider = composer)
+                ChampTexte(
+                    demande, { demande = it.take(400) }, "Ta playlist idéale", R.drawable.lucide_sparkles, indication = "Une ambiance, un moment, un style…",
+                    actionClavier = androidx.compose.ui.text.input.ImeAction.Done, onValider = composer,
+                )
                 Spacer(Modifier.height(12.dp))
             }
             LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -149,7 +153,8 @@ fun ComposerAvecIA(onFermer: () -> Unit) {
             }
             LazyColumn(Modifier.heightIn(max = 320.dp)) {
                 items(retenus.toList(), key = { it.id }) { t ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // Un titre écarté se replie en fondu, les suivants remontent.
+                    Row(Modifier.animateItem().fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Pochette(t.coverUrl, Modifier.size(40.dp), RoundedCornerShape(8.dp))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
@@ -214,7 +219,8 @@ fun fonctionIA(nom: String): Boolean {
 @Composable
 fun TuileIA(modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Column(modifier.clickable(role = Role.Button, onClick = onClick)) {
+    // Même retour d'appui que la tuile « Créer une playlist » posée à côté.
+    Column(modifier.pressable(onClick = onClick)) {
         Box(
             Modifier
                 .fillMaxWidth()

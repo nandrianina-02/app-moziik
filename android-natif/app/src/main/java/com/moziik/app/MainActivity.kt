@@ -29,6 +29,7 @@ import com.moziik.app.theme.THEME_PAR_DEFAUT
 import com.moziik.app.theme.modeApplique
 import com.moziik.app.ui.coquille.Coquille
 import com.moziik.app.donnees.push.EXTRA_LIEN
+import com.moziik.app.donnees.push.EXTRA_NOTIFICATION
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import com.moziik.app.ui.bienvenue.EcranBienvenue
@@ -112,11 +113,21 @@ class MainActivity : ComponentActivity() {
         recevoirLien(intent)
     }
 
-    /** Une notification touchée : la coquille ouvre la page dont elle parle. */
+    /**
+     * Une notification touchée : marquée lue si le push la nomme, puis la
+     * coquille ouvre la page dont elle parle. Le marquage part dans la portée
+     * de l'app sans retenir l'ouverture : la page n'attend pas le réseau.
+     */
     private fun recevoirLien(intent: Intent?) {
         val lien = intent?.getStringExtra(EXTRA_LIEN) ?: return
-        (application as MoziikApplication).conteneur.lienEntrant.value = lien.ifBlank { "/notifications" }
+        val conteneur = (application as MoziikApplication).conteneur
+        intent.getStringExtra(EXTRA_NOTIFICATION)?.takeIf { it.isNotBlank() }?.let { id ->
+            conteneur.portee.launch { conteneur.notifications.marquerLue(id) }
+        }
+        conteneur.lienEntrant.value = lien.ifBlank { "/notifications" }
+        // Consommés : une rotation ne doit ni rouvrir la page ni remarquer la notification.
         intent.removeExtra(EXTRA_LIEN)
+        intent.removeExtra(EXTRA_NOTIFICATION)
     }
 
     /**

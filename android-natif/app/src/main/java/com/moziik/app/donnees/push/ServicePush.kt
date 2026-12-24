@@ -25,6 +25,9 @@ private const val CANAL = "moziik_notifications"
 /** L'extra de l'intention qui ouvre l'app sur la page dont parle la notification. */
 const val EXTRA_LIEN = "com.moziik.app.LIEN"
 
+/** L'identifiant en base de la notification touchée (`notificationId` du push), pour la marquer lue. */
+const val EXTRA_NOTIFICATION = "com.moziik.app.NOTIFICATION"
+
 /** Le canal des notifications du compte, créé une fois ; le recréer ne change pas les réglages de la personne. */
 fun creerCanalNotifications(contexte: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -52,6 +55,8 @@ class ServicePush : FirebaseMessagingService() {
         val titre = donnees["titre"].orEmpty().ifBlank { "Moziik" }
         val texte = donnees["message"].orEmpty()
         val lien = donnees["lien"].orEmpty()
+        // Absent d'un site plus ancien : toucher le push ouvre alors le lien sans rien marquer.
+        val notificationId = donnees["notificationId"]?.takeIf { it.isNotBlank() }
         // La cloche de l'en-tête et le compteur des messages suivent, si l'app est ouverte.
         conteneur.portee.launch {
             conteneur.notifications.actualiser()
@@ -64,10 +69,16 @@ class ServicePush : FirebaseMessagingService() {
             return
         }
         creerCanalNotifications(this)
+        // Un code par notification quand le site la nomme : deux push vers le même lien
+        // (deux mentions « J'aime » d'un même titre) partageaient sinon la même intention,
+        // et FLAG_UPDATE_CURRENT donnait au premier l'identifiant du second.
         val ouvrir = PendingIntent.getActivity(
             this,
-            lien.hashCode(),
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(EXTRA_LIEN, lien),
+            (notificationId ?: lien).hashCode(),
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(EXTRA_LIEN, lien)
+                .apply { if (notificationId != null) putExtra(EXTRA_NOTIFICATION, notificationId) },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val avis = NotificationCompat.Builder(this, CANAL)

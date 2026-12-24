@@ -38,6 +38,7 @@ import com.moziik.app.ui.composants.CarteCollection
 import com.moziik.app.ui.composants.LigneTitre
 import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.menus.LocalMenus
+import com.moziik.app.ui.menus.MenuCollection
 import com.moziik.app.ui.navigation
 import com.moziik.app.ui.partager
 import kotlinx.coroutines.CancellationException
@@ -87,6 +88,7 @@ private fun CorpsAlbum(donnees: DonneesAlbum, onRetour: () -> Unit) {
     // Gardé au retour sur la fiche : sinon un album ajouté redevenait « Ajouter » après un détour par l'artiste.
     var enregistre by rememberSaveable(donnees) { mutableStateOf(donnees.enregistre) }
     var bascule by remember { mutableStateOf(false) }
+    var menuOuvert by remember { mutableStateOf(false) }
 
     val liste = rememberLazyListState()
     LazyColumn(Modifier.fillMaxSize(), state = liste, contentPadding = PaddingValues(bottom = 32.dp)) {
@@ -132,7 +134,8 @@ private fun CorpsAlbum(donnees: DonneesAlbum, onRetour: () -> Unit) {
                     },
                 )
                 if (titres.isNotEmpty()) BoutonTelechargerLot(titres, "album", album.title, albumId = album.id)
-                BoutonFiche(R.drawable.lucide_share_2, null, onClick = { partager(contexte, "album/${album.id}", album.title) }, description = "Partager")
+                // La file d'attente et le partage dans un même menu : la rangée d'actions tient sur un téléphone étroit.
+                BoutonFiche(R.drawable.lucide_ellipsis_vertical, null, onClick = { menuOuvert = true }, description = "Plus d'options")
             }
         }
         album.description?.takeIf { it.isNotBlank() }?.let { texte ->
@@ -166,6 +169,16 @@ private fun CorpsAlbum(donnees: DonneesAlbum, onRetour: () -> Unit) {
                 }
             }
         }
+    }
+    if (menuOuvert) {
+        MenuCollection(
+            nom = album.title,
+            pochette = album.coverUrl,
+            titres = titres,
+            unite = unite,
+            onFermer = { menuOuvert = false },
+            onPartager = { partager(contexte, "album/${album.id}", album.title) },
+        )
     }
 }
 

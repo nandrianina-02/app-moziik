@@ -70,4 +70,12 @@ class Bibliotheque(private val api: MoziikApi, private val univers: suspend () -
     suspend fun retirer(playlist: String, titre: String) {
         appel { api.retirerTitre(playlist, TitreDePlaylist(titre)) }.getOrThrow()
     }
+
+    /**
+     * Le nouvel ordre d'une playlist. Les titres non cités (brouillons que l'app
+     * n'affiche pas) sont gardés par le site, à la fin : rien n'est retiré.
+     */
+    suspend fun reordonner(playlist: String, titres: List<String>) {
+        appel { api.reordonnerTitres(playlist, TitresDePlaylist(titres)) }.getOrThrow()
+    }
 }

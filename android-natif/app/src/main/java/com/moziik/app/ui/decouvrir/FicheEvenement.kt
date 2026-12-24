@@ -47,6 +47,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.moziik.app.R
 import com.moziik.app.donnees.catalogue.Billet
 import com.moziik.app.donnees.catalogue.EvenementDetail
+import com.moziik.app.donnees.messagerie.PartageEnvoye
+import com.moziik.app.ui.fiches.BoutonPartageFiche
 import com.moziik.app.donnees.reseau.messageErreur
 import com.moziik.app.donnees.session.EtatSession
 import com.moziik.app.lecteur.AlerteLecture
@@ -64,7 +66,6 @@ import com.moziik.app.ui.fiches.ContenuFiche
 import com.moziik.app.ui.fiches.ModeleFiche
 import com.moziik.app.ui.navigation
 import com.moziik.app.ui.ouvrirLien
-import com.moziik.app.ui.partager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -196,7 +197,7 @@ private fun CorpsEvenement(donnees: DonneesEvenement, onRetour: () -> Unit) {
                             }
                         },
                     )
-                    BoutonFiche(R.drawable.lucide_share_2, null, onClick = { partager(contexte, "evenements/${e.id}", e.title) }, description = "Partager")
+                    BoutonPartageFiche(PartageEnvoye("event", e.id), "evenements/${e.id}", e.title)
                 }
             }
         }

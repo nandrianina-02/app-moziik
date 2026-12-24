@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.moziik.app.R
 import com.moziik.app.donnees.catalogue.ReponseArtiste
+import com.moziik.app.donnees.messagerie.PartageEnvoye
 import com.moziik.app.donnees.catalogue.titresDeLArtiste
 import com.moziik.app.donnees.reseau.messageErreur
 import com.moziik.app.donnees.session.EtatSession
@@ -51,7 +51,6 @@ import com.moziik.app.ui.composants.LigneTitre
 import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.menus.LocalMenus
 import com.moziik.app.ui.navigation
-import com.moziik.app.ui.partager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -91,7 +90,6 @@ private fun CorpsArtiste(donnees: DonneesArtiste, onRetour: () -> Unit) {
     val p = LocalPalette.current
     val nav = navigation()
     val menus = LocalMenus.current
-    val contexte = LocalContext.current
     val portee = rememberCoroutineScope()
     val lecture by c.lecteur.etat.collectAsStateWithLifecycle()
     val session by c.session.etat.collectAsStateWithLifecycle()
@@ -166,7 +164,7 @@ private fun CorpsArtiste(donnees: DonneesArtiste, onRetour: () -> Unit) {
                         },
                     )
                 }
-                BoutonFiche(R.drawable.lucide_share_2, null, onClick = { partager(contexte, "artiste/${artiste.id}", artiste.stageName) }, description = "Partager")
+                BoutonPartageFiche(PartageEnvoye("artist", artiste.id), "artiste/${artiste.id}", artiste.stageName)
             }
         }
         if (tous.isEmpty()) {

@@ -63,7 +63,10 @@ import com.moziik.app.ui.fiches.BarreRetour
 import com.moziik.app.ui.fiches.ContenuFiche
 import com.moziik.app.ui.fiches.ModeleFiche
 import com.moziik.app.ui.ouvrirLien
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import com.moziik.app.ui.composants.pulsation
+import com.moziik.app.ui.composants.rememberMemoire
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -117,8 +120,11 @@ private fun CorpsEvenements(liste: ListeEvenements, onRetour: () -> Unit) {
     val p = LocalPalette.current
     val portee = rememberCoroutineScope()
     val session by c.session.etat.collectAsStateWithLifecycle()
-    val interets = remember(liste) { mutableStateMapOf<String, Boolean>().apply { liste.interestedIds.forEach { put(it, true) } } }
-    val nombres = remember(liste) { mutableStateMapOf<String, Int>() }
+    // Les intérêts marqués ici, gardés tant que l'écran reste dans la pile : au retour d'une fiche
+    // évènement, les cœurs revenaient à l'état du chargement initial.
+    val interets = rememberMemoire("interets") { mutableStateMapOf<String, Boolean>() }.value
+    val nombres = rememberMemoire("interesses") { mutableStateMapOf<String, Int>() }.value
+    val envois = remember { mutableStateMapOf<String, Boolean>() }
     val maintenant = remember { System.currentTimeMillis() }
     val (passes, prochains) = remember(liste) {
         liste.events.map { it to instant(it.date) }.partition { (_, d) -> momentDe(d, maintenant) == Moment.PASSE }
@@ -127,9 +133,11 @@ private fun CorpsEvenements(liste: ListeEvenements, onRetour: () -> Unit) {
     val basculer: (Evenement) -> Unit = { e ->
         if (session !is EtatSession.Connecte) {
             c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour marquer ton intérêt."))
-        } else {
-            val avant = interets[e.id] == true
+        } else if (envois[e.id] != true) {
+            // Un second appui pendant l'envoi aurait envoyé une seconde bascule, croisée avec la première.
+            val avant = interets[e.id] ?: (e.id in liste.interestedIds)
             interets[e.id] = !avant
+            envois[e.id] = true
             portee.launch {
                 runCatching { c.catalogue.basculerInteret(e.id) }
                     .onSuccess {
@@ -138,8 +146,9 @@ private fun CorpsEvenements(liste: ListeEvenements, onRetour: () -> Unit) {
                     }
                     .onFailure {
                         interets[e.id] = avant
-                        c.alertes.signaler(AlerteLecture.Message(messageErreur(it)))
+                        if (it !is CancellationException) c.alertes.signaler(AlerteLecture.Message(messageErreur(it)))
                     }
+                envois.remove(e.id)
             }
         }
     }
@@ -155,14 +164,14 @@ private fun CorpsEvenements(liste: ListeEvenements, onRetour: () -> Unit) {
             item(key = "prochains") { EnTeteSection("À venir", modifier = Modifier.padding(top = 8.dp)) }
             itemsIndexed(prochains, key = { _, it -> it.first.id }) { i, (e, d) ->
                 Box(Modifier.entree(i)) {
-                    CarteEvenement(e, momentDe(d, maintenant), d, interets[e.id] == true, nombres[e.id] ?: e.interestedCount) { basculer(e) }
+                    CarteEvenement(e, momentDe(d, maintenant), d, interets[e.id] ?: (e.id in liste.interestedIds), nombres[e.id] ?: e.interestedCount) { basculer(e) }
                 }
             }
         }
         if (passes.isNotEmpty()) {
             item(key = "passes") { EnTeteSection("Passés", modifier = Modifier.padding(top = 8.dp)) }
             items(passes.reversed(), key = { it.first.id }) { (e, d) ->
-                CarteEvenement(e, Moment.PASSE, d, interets[e.id] == true, nombres[e.id] ?: e.interestedCount) { basculer(e) }
+                CarteEvenement(e, Moment.PASSE, d, interets[e.id] ?: (e.id in liste.interestedIds), nombres[e.id] ?: e.interestedCount) { basculer(e) }
             }
         }
     }
@@ -234,6 +243,8 @@ private fun CarteEvenement(e: Evenement, moment: Moment, date: Date?, interesse:
                     description = null,
                     teinte = if (interesse) p.accent.compose else p.encreAttenuee.compose,
                     taille = 17.dp,
+                    // Il ne change que par l'appui de la personne : une carte qui arrive déjà « intéressée » ne pulse pas.
+                    modifier = Modifier.pulsation(interesse),
                 )
             }
         }

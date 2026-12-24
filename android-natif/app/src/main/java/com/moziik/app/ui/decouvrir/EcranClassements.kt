@@ -55,6 +55,7 @@ import com.moziik.app.theme.Texte
 import com.moziik.app.theme.compose
 import com.moziik.app.ui.composants.Egaliseur
 import com.moziik.app.ui.composants.Icone
+import com.moziik.app.ui.composants.LienTexte
 import com.moziik.app.ui.composants.MessageErreur
 import com.moziik.app.ui.composants.Pochette
 import com.moziik.app.ui.composants.Puce
@@ -76,6 +77,8 @@ import com.moziik.app.ui.horsligne.PastilleTelechargement
 import com.moziik.app.ui.composants.SqueletteListe
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.moziik.app.ui.fiches.BarreCollante
+import com.moziik.app.ui.fiches.changementFiltre
+import com.moziik.app.ui.fiches.rememberChangementFiltre
 
 /** Les onglets du site (app/classements/page.tsx), dans son ordre et avec ses libellés. */
 enum class TypeClassement(val cle: String, val libelle: String) {
@@ -96,12 +99,20 @@ enum class Periode(val cle: String, val libelle: String) {
 /** « 12 345 » : les nombres à la française. */
 fun nombreFr(n: Int): String = NumberFormat.getIntegerInstance(Locale.FRANCE).format(n)
 
+/** Ce qu'un classement mesure : type, période et genre. */
+data class FiltreClassement(val type: TypeClassement, val periode: Periode, val genre: String?)
+
 data class EtatClassements(
     val classement: Classement? = null,
     val chargement: Boolean = true,
     val erreur: String? = null,
     /** Gardés d'un chargement à l'autre : la rangée de genres ne clignote pas quand on en change. */
     val genres: List<String> = emptyList(),
+    /**
+     * Le filtre du classement affiché. Celui qu'on vient de choisir est peut-être encore en
+     * chargement : en attendant, les places à l'écran restent celles de l'ancien filtre.
+     */
+    val filtre: FiltreClassement? = null,
 )
 
 class ModeleClassements(private val catalogue: Catalogue, type: String?, periode: String?) : ViewModel() {
@@ -111,15 +122,21 @@ class ModeleClassements(private val catalogue: Catalogue, type: String?, periode
     val genre = MutableStateFlow<String?>(null)
     private val _etat = MutableStateFlow(EtatClassements())
     val etat: StateFlow<EtatClassements> = _etat.asStateFlow()
+    /** « Réessayer » : relance le même classement, que les filtres inchangés ne redemanderaient pas. */
+    private val relance = MutableStateFlow(0)
+
+    fun reessayer() {
+        relance.value++
+    }
 
     init {
         viewModelScope.launch {
-            combine(this@ModeleClassements.type, this@ModeleClassements.periode, genre) { t, p, g -> Triple(t, p, g) }
-                .collectLatest { (t, p, g) ->
+            combine(this@ModeleClassements.type, this@ModeleClassements.periode, genre, relance) { t, p, g, _ -> FiltreClassement(t, p, g) }
+                .collectLatest { f ->
                     _etat.value = _etat.value.copy(chargement = true, erreur = null)
                     _etat.value = try {
-                        val c = catalogue.classement(p.cle, t.cle, g)
-                        EtatClassements(c, chargement = false, genres = c.genres.ifEmpty { _etat.value.genres })
+                        val c = catalogue.classement(f.periode.cle, f.type.cle, f.genre)
+                        EtatClassements(c, chargement = false, genres = c.genres.ifEmpty { _etat.value.genres }, filtre = f)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -153,11 +170,16 @@ fun EcranClassements(type: String?, periode: String?, onRetour: () -> Unit) {
     val classement = etat.classement
     val places = classement?.ranking.orEmpty()
     val titres = remember(places) { places.mapNotNull { it.versTitre() } }
+    // Le type et la période des places affichées : pendant le chargement d'un autre onglet, un appui
+    // sur un titre ouvrait une fiche artiste avec l'identifiant du titre (« introuvable »).
+    val typeAffiche = etat.filtre?.type ?: typeChoisi
+    val periodeAffichee = etat.filtre?.periode ?: periodeChoisie
+    val changement = rememberChangementFiltre(etat.filtre)
     val ouvrir: (EntreeClassement) -> Unit = { e ->
-        when (typeChoisi) {
+        when (typeAffiche) {
             TypeClassement.TITRES -> {
                 val i = titres.indexOfFirst { it.id == e.id }
-                if (i >= 0) c.lecteur.lire(titres, i, "Classement · ${periodeChoisie.libelle}")
+                if (i >= 0) c.lecteur.lire(titres, i, "Classement · ${periodeAffichee.libelle}")
             }
             TypeClassement.ARTISTES -> nav.artiste(e.id)
             TypeClassement.ALBUMS -> nav.album(e.id)
@@ -188,19 +210,32 @@ fun EcranClassements(type: String?, periode: String?, onRetour: () -> Unit) {
                 }
             }
         }
-        etat.erreur?.let { message -> item(key = "erreur") { MessageErreur(message, Modifier.padding(16.dp)) } }
+        etat.erreur?.let { message ->
+            item(key = "erreur") {
+                Column(Modifier.padding(16.dp)) {
+                    MessageErreur(message)
+                    LienTexte("Réessayer", modele::reessayer, Modifier.padding(top = 6.dp))
+                }
+            }
+        }
         when {
             etat.chargement && classement == null -> item(key = "attente") {
                 SqueletteListe(8, Modifier.padding(top = 8.dp))
             }
             classement != null -> {
-                classement.viewer?.let { place -> item(key = "auditeur") { VotreClassement(place.rank, place.plays, place.evolution, place.toNextMilestone) } }
-                item(key = "podium") { Podium(places.take(3), typeChoisi, lecture.courant?.id, ouvrir) }
-                item(key = "tendance") { Tendance(classement.trendPct, classement.totalPlays) }
+                classement.viewer?.let { place ->
+                    item(key = "auditeur") {
+                        Box(Modifier.changementFiltre(changement)) { VotreClassement(place.rank, place.plays, place.evolution, place.toNextMilestone) }
+                    }
+                }
+                item(key = "podium") { Box(Modifier.changementFiltre(changement)) { Podium(places.take(3), typeAffiche, lecture.courant?.id, ouvrir) } }
+                item(key = "tendance") { Box(Modifier.changementFiltre(changement)) { Tendance(classement.trendPct, classement.totalPlays) } }
                 val maxEcoutes = places.maxOfOrNull { it.plays } ?: 0
                 itemsIndexed(places.drop(3), key = { _, e -> "place-${e.id}" }) { i, e ->
-                    Box(Modifier.entree(i + 1)) {
-                        LignePlace(e, typeChoisi, maxEcoutes, periodeChoisie != Periode.TOUT, e.id == lecture.courant?.id) { ouvrir(e) }
+                    // La cascade n'accompagne que le premier classement ; ensuite, un changement de
+                    // filtre fait entrer tout le contenu d'un même fondu, plutôt que ligne par ligne.
+                    Box(if (changement.aChange) Modifier.changementFiltre(changement) else Modifier.entree(i + 1).changementFiltre(changement)) {
+                        LignePlace(e, typeAffiche, maxEcoutes, periodeAffichee != Periode.TOUT, e.id == lecture.courant?.id) { ouvrir(e) }
                     }
                 }
             }

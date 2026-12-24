@@ -116,6 +116,8 @@ fun EcranBlindTest(onRetour: () -> Unit, onConnexion: () -> Unit) {
     var erreur by remember { mutableStateOf<String?>(null) }
     val preferences = remember { contexte.getSharedPreferences("blind-test", Context.MODE_PRIVATE) }
     var record by remember { mutableIntStateOf(preferences.getInt("record", 0)) }
+    // Battu pendant cette partie : égaler l'ancien record ne s'affiche plus comme un nouveau.
+    var nouveauRecord by remember { mutableStateOf(false) }
 
     // Un lecteur à part, branché comme celui de l'écoute : /api/stream est résolu avec le jeton du
     // compte, puis le fichier est lu sans lui, chez l'hébergeur.
@@ -130,7 +132,9 @@ fun EcranBlindTest(onRetour: () -> Unit, onConnexion: () -> Unit) {
     }
     DisposableEffect(Unit) { onDispose { extraits.release() } }
 
-    val lancer: () -> Unit = {
+    val lancer: () -> Unit = lancer@{
+        // « Jouer » reste touchable pendant le fondu de sortie : un second appui préparait une seconde partie.
+        if (etape == EtapeJeu.Chargement) return@lancer
         etape = EtapeJeu.Chargement
         erreur = null
         // La musique en cours s'arrête le temps du jeu.
@@ -143,6 +147,7 @@ fun EcranBlindTest(onRetour: () -> Unit, onConnexion: () -> Unit) {
                     score = 0
                     serie = 0
                     justes = 0
+                    nouveauRecord = false
                     if (partie.isEmpty()) {
                         erreur = "Pas assez de titres pour une partie."
                         etape = EtapeJeu.Regles
@@ -198,13 +203,14 @@ fun EcranBlindTest(onRetour: () -> Unit, onConnexion: () -> Unit) {
                         } else {
                             if (score > record) {
                                 record = score
+                                nouveauRecord = true
                                 preferences.edit().putInt("record", score).apply()
                             }
                             etape = EtapeJeu.Fin
                         }
                     },
                 )
-                EtapeJeu.Fin -> Fin(score, justes, partie.size, record, onRejouer = lancer, onPartager = {
+                EtapeJeu.Fin -> Fin(score, justes, partie.size, record, nouveauRecord, onRejouer = lancer, onPartager = {
                     partager(contexte, "", "J'ai fait $score points au blind test Moziik ($justes bonnes réponses sur ${partie.size}). À toi de jouer !")
                 })
             }
@@ -380,13 +386,13 @@ private fun MancheEnCours(
 }
 
 @Composable
-private fun Fin(score: Int, justes: Int, total: Int, record: Int, onRejouer: () -> Unit, onPartager: () -> Unit) {
+private fun Fin(score: Int, justes: Int, total: Int, record: Int, nouveauRecord: Boolean, onRejouer: () -> Unit, onPartager: () -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)) {
         Text("PARTIE TERMINÉE", style = Texte.surtitre, color = p.encreAttenuee.compose, modifier = Modifier.apparition(0))
         Text("$score", style = Texte.titreFiche.copy(fontSize = 64.sp, lineHeight = 68.sp), color = p.encre.compose, modifier = Modifier.apparition(1))
         Text("points · $justes bonnes réponses sur $total", style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.apparition(2))
-        if (score >= record && score > 0) {
+        if (nouveauRecord) {
             Text("Nouveau record", style = Texte.corpsFort, color = p.accent.compose, modifier = Modifier.padding(top = 10.dp).apparition(3))
         } else if (record > 0) {
             Text("Record : $record points", style = Texte.secondaire, color = p.encreAttenuee.compose, modifier = Modifier.padding(top = 10.dp).apparition(3))

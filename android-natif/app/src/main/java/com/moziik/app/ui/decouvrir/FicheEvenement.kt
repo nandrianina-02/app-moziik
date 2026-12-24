@@ -65,7 +65,10 @@ import com.moziik.app.ui.fiches.ModeleFiche
 import com.moziik.app.ui.navigation
 import com.moziik.app.ui.ouvrirLien
 import com.moziik.app.ui.partager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.Role
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Currency
@@ -117,8 +120,9 @@ private fun CorpsEvenement(donnees: DonneesEvenement, onRetour: () -> Unit) {
     val fin = remember(e.endDate) { e.endDate?.let(::instant) }
     val maintenant = remember { System.currentTimeMillis() }
     val moment = momentDe(date, maintenant)
-    var interesse by remember(e.id) { mutableStateOf(e.viewerInterested) }
-    var interesses by remember(e.id) { mutableIntStateOf(e.interestedCount) }
+    // Gardés au retour : ouvrir un artiste de la programmation puis revenir ramenait l'état du chargement.
+    var interesse by rememberSaveable(e.id) { mutableStateOf(e.viewerInterested) }
+    var interesses by rememberSaveable(e.id) { mutableIntStateOf(e.interestedCount) }
     var bascule by remember { mutableStateOf(false) }
 
     val quand = date?.let {
@@ -151,11 +155,12 @@ private fun CorpsEvenement(donnees: DonneesEvenement, onRetour: () -> Unit) {
                 Text(e.title, style = Texte.titreFiche, color = p.encre.compose)
                 e.artist?.let { a ->
                     Spacer(Modifier.height(4.dp))
+                    // À l'accent comme un lien : il en est un, vers la fiche de l'artiste.
                     Text(
                         "Présenté par ${a.stageName}",
                         style = Texte.corps.copy(fontWeight = FontWeight.Medium),
                         color = p.accent.compose,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).padding(vertical = 2.dp),
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(role = Role.Button) { nav.artiste(a.id) }.padding(vertical = 2.dp),
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -173,6 +178,7 @@ private fun CorpsEvenement(donnees: DonneesEvenement, onRetour: () -> Unit) {
                         if (interesse) "Intéressé" else "Ça m'intéresse",
                         actif = interesse,
                         chargement = bascule,
+                        pulsation = interesse,
                         onClick = {
                             if (session !is EtatSession.Connecte) {
                                 c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour marquer ton intérêt."))
@@ -184,7 +190,7 @@ private fun CorpsEvenement(donnees: DonneesEvenement, onRetour: () -> Unit) {
                                             interesse = it.interested
                                             interesses = it.interestedCount
                                         }
-                                        .onFailure { c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
+                                        .onFailure { if (it !is CancellationException) c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
                                     bascule = false
                                 }
                             }
@@ -280,10 +286,11 @@ private fun CorpsEvenement(donnees: DonneesEvenement, onRetour: () -> Unit) {
                 Bloc("Organisateur") {
                     o.name?.takeIf { it.isNotBlank() }?.let { Text(it, style = Texte.corpsFort, color = p.encre.compose, modifier = Modifier.padding(bottom = 6.dp)) }
                     o.phone?.takeIf { it.isNotBlank() }?.let { tel ->
-                        LienInfo(R.drawable.lucide_phone, tel) { ouvrirIntention(contexte, Intent(Intent.ACTION_DIAL, Uri.parse("tel:$tel"))) }
+                        // fromParts encode le numéro : un « # » ou un espace tronquait l'adresse analysée.
+                        LienInfo(R.drawable.lucide_phone, tel) { ouvrirIntention(contexte, Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", tel, null))) }
                     }
                     o.email?.takeIf { it.isNotBlank() }?.let { mail ->
-                        LienInfo(R.drawable.lucide_mail, mail) { ouvrirIntention(contexte, Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$mail"))) }
+                        LienInfo(R.drawable.lucide_mail, mail) { ouvrirIntention(contexte, Intent(Intent.ACTION_SENDTO, Uri.fromParts("mailto", mail.trim(), null))) }
                     }
                     o.website?.takeIf { it.startsWith("http") }?.let { site ->
                         LienInfo(R.drawable.lucide_external_link, site.removePrefix("https://").removePrefix("http://").trimEnd('/')) {

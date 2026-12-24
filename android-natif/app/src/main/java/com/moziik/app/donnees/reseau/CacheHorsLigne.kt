@@ -130,7 +130,8 @@ class CacheHorsLigne(
         const val PLAFOND = 40L * 1024 * 1024
         /** Au-delà, une réponse n'est plus resservie (lib/offlineApi.ts). */
         const val PEREMPTION_MS = 30L * 24 * 60 * 60 * 1000
-        val EXCLUS = listOf("/api/mobile-auth", "/api/auth", "/api/stream", "/api/ecoute")
+        // L'export des données : une copie gardée serait resservie hors connexion comme un export du jour.
+        val EXCLUS = listOf("/api/mobile-auth", "/api/auth", "/api/stream", "/api/ecoute", "/api/me/export")
         val TYPE_JSON = "application/json; charset=utf-8".toMediaType()
     }
 }

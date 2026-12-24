@@ -73,6 +73,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.moziik.app.donnees.envoi.preparerImage
 import com.moziik.app.donnees.session.EtatSession
 import com.moziik.app.ui.composants.Avatar
+import android.content.ClipData
+import android.content.Intent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.window.Dialog
+import com.moziik.app.donnees.compte.ExportEnregistre
+import com.moziik.app.donnees.compte.enregistrerExport
+import com.moziik.app.theme.Mouvement
 
 /** Les écrans d'une rubrique du compte : retour, titre, contenu défilant. */
 @Composable
@@ -128,12 +136,15 @@ private fun Option(titre: String, detail: String?, choisie: Boolean, icone: Int?
 
 // ------------------------------------------------------------ Profil (B9)
 
+/** `telephoneInitial` : null quand le site ne renvoie pas de téléphone (il ne le gère pas encore) ; le champ n'est alors pas proposé. */
 @Composable
-fun EcranProfil(nomInitial: String, nomUtilisateurInitial: String?, onRetour: () -> Unit, onEnregistre: () -> Unit) {
+fun EcranProfil(nomInitial: String, nomUtilisateurInitial: String?, onRetour: () -> Unit, onEnregistre: () -> Unit, telephoneInitial: String? = null) {
     val c = conteneur()
     val portee = rememberCoroutineScope()
     var nom by rememberSaveable { mutableStateOf(nomInitial) }
     var pseudo by rememberSaveable { mutableStateOf(nomUtilisateurInitial.orEmpty()) }
+    val avecTelephone = telephoneInitial != null
+    var telephone by rememberSaveable { mutableStateOf(telephoneInitial.orEmpty()) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var enCours by remember { mutableStateOf(false) }
     val session by c.session.etat.collectAsStateWithLifecycle()
@@ -180,6 +191,9 @@ fun EcranProfil(nomInitial: String, nomUtilisateurInitial: String?, onRetour: ()
             erreur = when {
                 nom.isBlank() -> "Le nom est requis."
                 pseudo.isNotBlank() && !Regex("^[a-z0-9._]{3,20}$").matches(pseudo) -> "Le nom d'utilisateur fait de 3 à 20 caractères : lettres minuscules, chiffres, point ou tiret bas."
+                // Même règle que le site (patchMeProfileSchema) : on la dit avant d'envoyer.
+                avecTelephone && telephone.isNotBlank() && !Regex("^[+0-9 ().-]{6,30}$").matches(telephone.trim()) ->
+                    "Numéro de téléphone invalide : 6 à 30 caractères, chiffres, espaces, +, tirets ou parenthèses."
                 else -> null
             }
             if (erreur == null && !enCours) {
@@ -187,7 +201,8 @@ fun EcranProfil(nomInitial: String, nomUtilisateurInitial: String?, onRetour: ()
                 enCours = true
                 portee.launch {
                     try {
-                        c.compte.modifierProfil(nom, pseudo.ifBlank { null })
+                        // Une chaîne vide retire le numéro ; sans champ affiché, rien n'est envoyé.
+                        c.compte.modifierProfil(nom, pseudo.ifBlank { null }, telephone = if (avecTelephone) telephone.trim() else null)
                         c.session.majUtilisateur { it.copy(name = nom.trim()) }
                         c.alertes.signaler(AlerteLecture.Message("Profil enregistré.", succes = true))
                         onEnregistre()
@@ -207,12 +222,25 @@ fun EcranProfil(nomInitial: String, nomUtilisateurInitial: String?, onRetour: ()
         Spacer(Modifier.height(14.dp))
         ChampTexte(
             pseudo, { pseudo = it.lowercase().take(20) }, "Nom d'utilisateur", R.drawable.lucide_user_round_pen, indication = "lettres, chiffres, point, tiret bas",
-            actionClavier = androidx.compose.ui.text.input.ImeAction.Done, onValider = enregistrer,
+            // Suivant passe au téléphone quand il est proposé ; sinon le clavier enregistre.
+            actionClavier = if (avecTelephone) androidx.compose.ui.text.input.ImeAction.Next else androidx.compose.ui.text.input.ImeAction.Done,
+            onValider = enregistrer,
         )
         Text(
             "C'est l'adresse de ton profil public et ton nom dans les messages (@${pseudo.ifBlank { "…" }}).",
             style = Texte.secondaire, color = LocalPalette.current.encreAttenuee.compose, modifier = Modifier.padding(top = 6.dp),
         )
+        if (avecTelephone) {
+            Spacer(Modifier.height(14.dp))
+            ChampTexte(
+                telephone, { telephone = it.take(30) }, "Téléphone", R.drawable.lucide_phone, saisie = Saisie.TELEPHONE, indication = "+261 34 12 345 67",
+                actionClavier = androidx.compose.ui.text.input.ImeAction.Done, onValider = enregistrer,
+            )
+            Text(
+                "Pré-rempli lors d'un paiement Mobile Money sur le site. Laisse vide pour le retirer.",
+                style = Texte.secondaire, color = LocalPalette.current.encreAttenuee.compose, modifier = Modifier.padding(top = 6.dp),
+            )
+        }
         MessageErreur(erreur, Modifier.padding(top = 12.dp))
         Spacer(Modifier.height(20.dp))
         BoutonPrincipal("Enregistrer", enregistrer, enCours = enCours)
@@ -462,11 +490,22 @@ fun EcranAbonnement(onRetour: () -> Unit) {
 
 // ------------------------------------------------------------ Sécurité (B11, B12)
 
+/** `artiste` : la suppression emporte aussi ses titres, albums et évènements, la confirmation le dit. */
 @Composable
-fun EcranSecurite(aUnMotDePasse: Boolean, onRetour: () -> Unit) {
+fun EcranSecurite(aUnMotDePasse: Boolean, onRetour: () -> Unit, artiste: Boolean = false) {
     val c = conteneur()
     val p = LocalPalette.current
     val portee = rememberCoroutineScope()
+    val contexte = LocalContext.current
+    val nav = com.moziik.app.ui.navigation()
+    var export by remember { mutableStateOf(false) }
+    var confirmationSuppression by remember { mutableStateOf(false) }
+    var suppression by remember { mutableStateOf(false) }
+    var erreurSuppression by remember { mutableStateOf<String?>(null) }
+    var abonnementARegler by remember { mutableStateOf(false) }
+    var supprime by remember { mutableStateOf(false) }
+    // Le compte n'existe plus : la page qui le règle n'a plus rien à montrer.
+    LaunchedEffect(supprime) { if (supprime) onRetour() }
     var actuel by rememberSaveable { mutableStateOf("") }
     var nouveau by rememberSaveable { mutableStateOf("") }
     var erreurMdp by remember { mutableStateOf<String?>(null) }
@@ -513,6 +552,93 @@ fun EcranSecurite(aUnMotDePasse: Boolean, onRetour: () -> Unit) {
                     erreurMdp = messageErreur(e)
                 }
                 enCours = false
+            }
+        }
+    }
+
+    // Portée de l'app : une rotation ou un retour pendant la préparation ne doit pas perdre l'export.
+    val appli = contexte.applicationContext
+    val exporter: () -> Unit = exporter@{
+        if (export) return@exporter
+        export = true
+        c.portee.launch {
+            try {
+                val octets = try {
+                    c.compte.exporterDonnees()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Un site qui n'a pas encore cette route répond 404 sans message : pas d'erreur technique.
+                    val indisponible = e is ErreurApi && (e.statut == 404 || e.statut == 405) && e.code == null
+                    c.alertes.signaler(AlerteLecture.Message(if (indisponible) "L'export n'est pas encore disponible depuis l'application. Il l'est sur le site, dans Mon compte." else messageErreur(e)))
+                    return@launch
+                }
+                val nom = "moziik-donnees-${SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date())}.json"
+                val issue = try {
+                    enregistrerExport(appli, octets, nom)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    c.alertes.signaler(AlerteLecture.Message("Le fichier n'a pas pu être enregistré sur le téléphone. Vérifie la place disponible et réessaie."))
+                    return@launch
+                }
+                when (issue) {
+                    is ExportEnregistre.Telechargements ->
+                        c.alertes.signaler(AlerteLecture.Message("Tes données sont dans Téléchargements : ${issue.nom}", succes = true))
+                    is ExportEnregistre.APartager -> {
+                        val envoi = Intent(Intent.ACTION_SEND)
+                            .setType("application/json")
+                            .putExtra(Intent.EXTRA_STREAM, issue.uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        // Sans ClipData, certaines applications ne reçoivent pas le droit de lecture sur le fichier.
+                        envoi.clipData = ClipData.newRawUri(null, issue.uri)
+                        runCatching { appli.startActivity(Intent.createChooser(envoi, "Garder mes données").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        c.alertes.signaler(AlerteLecture.Message("Choisis où garder $nom : Drive, e-mail ou gestionnaire de fichiers.", succes = true))
+                    }
+                }
+            } finally {
+                export = false
+            }
+        }
+    }
+
+    val supprimer: () -> Unit = supprimer@{
+        // Le second appui (ou la touche Entrée) pendant l'envoi est ignoré : une seule demande part.
+        if (suppression) return@supprimer
+        suppression = true
+        erreurSuppression = null
+        abonnementARegler = false
+        // Portée de l'app : la déconnexion qui suit fait quitter cet écran, elle doit aller au bout.
+        c.portee.launch {
+            val echec = try {
+                c.compte.supprimerCompte()
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e
+            }
+            // 404 avec un message (« Compte introuvable. ») : le compte n'existe déjà plus, on finit le travail ici.
+            val dejaSupprime = echec is ErreurApi && echec.statut == 404 && echec.code != null
+            if (echec != null && !dejaSupprime) {
+                erreurSuppression = when {
+                    echec is ErreurApi && echec.statut == 409 -> {
+                        abonnementARegler = true
+                        "Résilie d'abord ton abonnement Premium par carte : supprimer le compte n'arrête pas le prélèvement."
+                    }
+                    echec is ErreurApi && (echec.statut == 404 || echec.statut == 405) ->
+                        "La suppression n'est pas encore disponible depuis l'application. Elle l'est sur le site, dans Mon compte."
+                    else -> messageErreur(echec)
+                }
+                confirmationSuppression = false
+                suppression = false
+            } else {
+                // Le site a déjà effacé les sessions du compte : rien à y révoquer, tout à oublier ici.
+                deconnexionComplete(c, effacer = true, serveur = false)
+                confirmationSuppression = false
+                suppression = false
+                supprime = true
+                c.alertes.signaler(AlerteLecture.Message("Ton compte a été supprimé. Merci d'avoir écouté Moziik.", succes = true))
             }
         }
     }
@@ -585,6 +711,37 @@ fun EcranSecurite(aUnMotDePasse: Boolean, onRetour: () -> Unit) {
                 Text("Fermer toutes les sessions", style = Texte.corpsFort, color = p.danger.compose)
             }
         }
+
+        Rubrique("Tes données", "Une copie de ce que Moziik garde de ton compte : profil, titres aimés, playlists, commentaires, abonnement.")
+        LigneAction(R.drawable.lucide_download, "Exporter mes données", "Un fichier JSON, sans mot de passe ni moyen de paiement", enCours = export, onClick = exporter)
+
+        Rubrique("Supprimer le compte", "Irréversible. Un abonnement Premium par carte doit être résilié avant.")
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(p.rayon.dp)).border(BorderStroke(1.dp, p.danger.compose.copy(alpha = 0.5f)), RoundedCornerShape(p.rayon.dp))
+                .clickable(enabled = !suppression, role = Role.Button) {
+                    erreurSuppression = null
+                    confirmationSuppression = true
+                }.padding(14.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icone(R.drawable.lucide_trash_2, description = null, teinte = p.danger.compose, taille = 18.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("Supprimer mon compte", style = Texte.corpsFort, color = p.danger.compose)
+        }
+        MessageErreur(erreurSuppression, Modifier.padding(top = 12.dp))
+        if (abonnementARegler && erreurSuppression != null) {
+            LienTexte("Voir mon abonnement", { nav.abonnement() }, Modifier.padding(top = 6.dp))
+        }
+    }
+
+    if (confirmationSuppression) {
+        DialogueSuppression(
+            artiste = artiste,
+            enCours = suppression,
+            onConfirmer = supprimer,
+            onFermer = { if (!suppression) confirmationSuppression = false },
+        )
     }
 
     if (toutFermer) {
@@ -610,6 +767,87 @@ fun EcranSecurite(aUnMotDePasse: Boolean, onRetour: () -> Unit) {
                 }
             },
         )
+    }
+}
+
+/** Une action ponctuelle (exporter) : bordée comme les options, le logo Moziik à la place du chevron pendant qu'elle tourne. */
+@Composable
+private fun LigneAction(icone: Int, titre: String, detail: String, enCours: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val forme = RoundedCornerShape(p.rayon.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(forme)
+            .border(BorderStroke(1.dp, p.bordure.compose), forme)
+            .background(p.surface.compose)
+            .clickable(enabled = !enCours, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icone(icone, description = null, teinte = p.encreAttenuee.compose, taille = 20.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(titre, style = Texte.corps.copy(fontWeight = FontWeight.Medium), color = p.encre.compose)
+            Text(if (enCours) "Préparation du fichier…" else detail, style = Texte.secondaire, color = p.encreAttenuee.compose)
+        }
+        Spacer(Modifier.width(8.dp))
+        Crossfade(enCours, animationSpec = tween(Mouvement.BREF), label = "action") { tourne ->
+            if (tourne) {
+                LogoMoziik(hauteur = 14.dp, boucle = true)
+            } else {
+                Icone(R.drawable.lucide_chevron_right, description = null, teinte = p.encreAttenuee.compose, taille = 18.dp)
+            }
+        }
+    }
+}
+
+/**
+ * La confirmation de la suppression du compte (ConfirmDialog du site) : ce qui
+ * sera perdu, un seul bouton de danger. Elle reste ouverte pendant l'envoi,
+ * bouton bloqué, et ne se ferme ni en touchant à côté ni par Retour tant que
+ * la réponse n'est pas venue.
+ */
+@Composable
+private fun DialogueSuppression(artiste: Boolean, enCours: Boolean, onConfirmer: () -> Unit, onFermer: () -> Unit) {
+    val p = LocalPalette.current
+    val pertes = buildList {
+        add("tes playlists, tes commentaires et tes notifications")
+        add("tes titres aimés et tes albums enregistrés")
+        add("ton abonnement Premium, s'il y en a un")
+        if (artiste) add("ton profil artiste, avec ses titres, albums et évènements")
+        add("les téléchargements et les données du compte sur ce téléphone")
+    }
+    Dialog(onDismissRequest = onFermer) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(p.rayon.dp)).background(p.surface.compose).padding(20.dp)) {
+            Text("Supprimer définitivement ton compte ?", style = Texte.titreSection, color = p.encre.compose)
+            Spacer(Modifier.height(8.dp))
+            Text("Tout est effacé, sans retour possible :", style = Texte.corps, color = p.encreAttenuee.compose)
+            Spacer(Modifier.height(6.dp))
+            pertes.forEach { perte ->
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.Top) {
+                    Box(Modifier.padding(top = 8.dp).size(4.dp).clip(CircleShape).background(p.encreAttenuee.compose))
+                    Spacer(Modifier.width(10.dp))
+                    Text(perte, style = Texte.corps, color = p.encre.compose)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("Pour en garder une copie, exporte tes données avant.", style = Texte.secondaire, color = p.encreAttenuee.compose)
+            Spacer(Modifier.height(20.dp))
+            Box(
+                Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(p.rayon.dp)).background(p.danger.compose)
+                    .clickable(enabled = !enCours, role = Role.Button, onClick = onConfirmer),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (enCours) {
+                    Egaliseur(hauteur = 16.dp, libelle = "Suppression du compte en cours", couleur = p.base.compose)
+                } else {
+                    Text("Supprimer mon compte", style = Texte.corpsFort, color = p.base.compose)
+                }
+            }
+            // Toujours là, pour que la fenêtre ne change pas de taille ; sans effet pendant l'envoi (voir onFermer).
+            Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) { LienTexte("Annuler", onFermer) }
+        }
     }
 }
 

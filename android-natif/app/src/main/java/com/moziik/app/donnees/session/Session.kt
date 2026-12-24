@@ -147,11 +147,16 @@ class Session(
     /** Ce qui doit partir tant que le jeton d'accès vaut encore (retrait du téléphone des notifications push). */
     var avantDeconnexion: suspend () -> Unit = {}
 
-    suspend fun deconnexion() {
+    /**
+     * `serveur` faux : la session n'existe plus sur le site (compte supprimé), rien
+     * à y révoquer. Le retrait du téléphone des notifications push part quand même :
+     * le jeton d'accès vaut encore, et la suppression du compte ne le fait pas.
+     */
+    suspend fun deconnexion(serveur: Boolean = true) {
         deconnexionDemandee = true
         try {
             runCatching { avantDeconnexion() }
-            stockage.lire()?.let { session -> appel { api.deconnexion(DemandeRenouvellement(session.refreshToken)) } }
+            if (serveur) stockage.lire()?.let { session -> appel { api.deconnexion(DemandeRenouvellement(session.refreshToken)) } }
             stockage.effacer()
         } finally {
             deconnexionDemandee = false

@@ -16,6 +16,7 @@ import com.moziik.app.ui.compte.EcranInscription
 import com.moziik.app.ui.compte.EcranMotDePasseOublie
 import com.moziik.app.ui.compte.AvecProfil
 import com.moziik.app.ui.compte.EcranAbonnement
+import com.moziik.app.ui.compte.EcranActivite
 import com.moziik.app.ui.compte.EcranEspaceArtiste
 import com.moziik.app.ui.compte.EcranBilan
 import com.moziik.app.ui.compte.EcranApparence
@@ -55,7 +56,7 @@ fun NavGraphBuilder.grapheCompte(navigation: NavController) {
         // Les rubriques de Mon compte, empilées sur l'onglet Compte.
         val retour: () -> Unit = { navigation.popBackStack() }
         composable("compte/profil") {
-            AvecProfil(retour) { profil -> EcranProfil(profil.user.name, profil.user.username, retour, onEnregistre = retour) }
+            AvecProfil(retour) { profil -> EcranProfil(profil.user.name, profil.user.username, retour, onEnregistre = retour, telephoneInitial = profil.user.phone) }
         }
         composable("compte/preferences") { EcranPreferences(retour) }
         composable("compte/lecture") { EcranLecture(retour) }
@@ -64,8 +65,9 @@ fun NavGraphBuilder.grapheCompte(navigation: NavController) {
         composable("compte/artiste") { EcranEspaceArtiste(retour) }
         composable("compte/bilan") { EcranBilan(retour) }
         composable("compte/securite") {
-            AvecProfil(retour) { profil -> EcranSecurite(profil.user.hasPassword, retour) }
+            AvecProfil(retour) { profil -> EcranSecurite(profil.user.hasPassword, retour, artiste = profil.user.role == "artist") }
         }
+        composable("compte/activite") { EcranActivite(retour) }
         composable(INSCRIPTION) {
             RetourSiConnecte(navigation)
             EcranInscription(onConnexion = { navigation.popBackStack(RACINE_COMPTE, inclusive = false) })

@@ -190,10 +190,11 @@ class CompteModele(private val c: Conteneur) : ViewModel() {
 internal fun emailValide(email: String): Boolean = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(email.trim())
 
 /**
- * La déconnexion complète, commune à « Se déconnecter » et à « Fermer toutes les
- * sessions » : rien du compte ne doit rester actif derrière la personne.
+ * La déconnexion complète, commune à « Se déconnecter », à « Fermer toutes les
+ * sessions » et à la suppression du compte : rien du compte ne doit rester actif
+ * derrière la personne. `serveur` faux : le compte n'existe plus sur le site.
  */
-suspend fun deconnexionComplete(c: Conteneur, effacer: Boolean) {
+suspend fun deconnexionComplete(c: Conteneur, effacer: Boolean, serveur: Boolean = true) {
     // Un titre téléchargé tient au compte (Premium) : sa lecture s'arrête avec la session.
     // Un titre écouté en ligne continue, dans la limite d'écoute des visiteurs.
     val courant = c.lecteur.etat.value.courant?.id
@@ -205,7 +206,7 @@ suspend fun deconnexionComplete(c: Conteneur, effacer: Boolean) {
         // ce compte, c'est aussi ne pas les laisser au suivant.
         c.historiqueRecherche.effacer()
     }
-    c.session.deconnexion()
+    c.session.deconnexion(serveur)
     // Sinon le prochain compte connecté hériterait de l'état Premium du précédent (téléchargements).
     c.compte.oublierPremium()
 }

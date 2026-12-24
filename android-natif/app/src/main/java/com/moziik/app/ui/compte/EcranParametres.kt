@@ -143,10 +143,11 @@ fun EcranParametres(onRetour: () -> Unit, onOuvrir: (String) -> Unit) {
         }
         if (connecte) {
             Section("Compte", 4) {
-                Ligne(R.drawable.lucide_user_round_pen, "Profil", "Nom affiché, nom d'utilisateur") { onOuvrir("compte/profil") }
+                Ligne(R.drawable.lucide_user_round_pen, "Profil", "Nom affiché, nom d'utilisateur, téléphone") { onOuvrir("compte/profil") }
                 Ligne(R.drawable.lucide_sliders_horizontal, "Préférences", "Univers musical, mode d'écoute") { onOuvrir("compte/preferences") }
                 Ligne(R.drawable.lucide_crown, "Abonnement", "Premium, échéance, avantages") { onOuvrir("compte/abonnement") }
-                Ligne(R.drawable.lucide_shield, "Sécurité", "Mot de passe, appareils connectés") { onOuvrir("compte/securite") }
+                Ligne(R.drawable.lucide_history, "Activité", "Ce que ton compte a fait, jour par jour") { onOuvrir("compte/activite") }
+                Ligne(R.drawable.lucide_shield, "Sécurité", "Mot de passe, appareils, export et suppression du compte") { onOuvrir("compte/securite") }
             }
         }
         Section("À propos", 5) {

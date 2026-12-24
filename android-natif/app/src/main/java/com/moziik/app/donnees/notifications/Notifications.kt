@@ -83,20 +83,24 @@ class Notifications(private val api: MoziikApi) {
     }
 
     /** Lue dès qu'on l'ouvre : affichée tout de suite, confirmée au site ensuite. */
+    /*
+     * Liste pas encore chargée : rien à corriger à l'écran. Publier une liste
+     * vide aurait fait passer « en chargement » pour « aucune notification ».
+     */
     suspend fun marquerLue(id: String) {
-        publier(_liste.value.orEmpty().map { if (it.id == id) it.copy(read = true) else it })
+        _liste.value?.let { liste -> publier(liste.map { if (it.id == id) it.copy(read = true) else it }) }
         appel { api.notificationLue(id) }
     }
 
     suspend fun toutMarquerLu(): Result<Unit> {
         val avant = _liste.value
-        publier(avant.orEmpty().map { it.copy(read = true) })
+        avant?.let { liste -> publier(liste.map { it.copy(read = true) }) }
         return appel { api.notificationsToutesLues() }.onFailure { avant?.let(::publier) }
     }
 
     suspend fun supprimer(id: String): Result<Unit> {
         val avant = _liste.value
-        publier(avant.orEmpty().filter { it.id != id })
+        avant?.let { liste -> publier(liste.filter { it.id != id }) }
         return appel { api.supprimerNotification(id) }.onFailure { avant?.let(::publier) }
     }
 

@@ -45,6 +45,7 @@ import com.moziik.app.ui.composants.BoutonPrincipal
 import com.moziik.app.ui.composants.Icone
 import com.moziik.app.ui.composants.LienTexte
 import com.moziik.app.ui.composants.LigneTitre
+import com.moziik.app.ui.composants.pulsation
 import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.fiches.BoutonFiche
 import com.moziik.app.ui.menus.Confirmation
@@ -93,12 +94,15 @@ fun BoutonTelechargerLot(titres: List<Titre>, source: String, nom: String, album
     val ids = presents.map { it.id }.toSet()
     val faits = publies.count { it.id in ids }
     val enCours = publies.any { it.id in attente }
-    when {
-        enCours -> BoutonFiche(R.drawable.lucide_download, "$faits / ${publies.size}", onClick = {}, actif = true, description = "Téléchargement en cours")
-        faits == publies.size -> BoutonFiche(R.drawable.lucide_circle_check, "Téléchargé", onClick = { retrait = true }, actif = true)
-        else -> BoutonFiche(R.drawable.lucide_download, null, description = "Télécharger", onClick = {
-            portee.launch { reagirAuRefus(c.horsLigne.telechargerLot(publies, source, nom, albumId), c, nav) }
-        })
+    // Le lot vient d'arriver en entier : le bouton enfle un instant en passant à « Téléchargé ».
+    Box(Modifier.pulsation(!enCours && faits == publies.size)) {
+        when {
+            enCours -> BoutonFiche(R.drawable.lucide_download, "$faits / ${publies.size}", onClick = {}, actif = true, description = "Téléchargement en cours")
+            faits == publies.size -> BoutonFiche(R.drawable.lucide_circle_check, "Téléchargé", onClick = { retrait = true }, actif = true)
+            else -> BoutonFiche(R.drawable.lucide_download, null, description = "Télécharger", onClick = {
+                portee.launch { reagirAuRefus(c.horsLigne.telechargerLot(publies, source, nom, albumId), c, nav) }
+            })
+        }
     }
     if (retrait) {
         Confirmation(
@@ -125,18 +129,20 @@ fun BoutonTelechargerTitre(titre: Titre) {
     val attente by c.horsLigne.attente.collectAsStateWithLifecycle()
     val telecharge = presents.any { it.id == titre.id }
     val enAttente = titre.id in attente
-    BoutonFiche(
-        if (telecharge) R.drawable.lucide_circle_check else R.drawable.lucide_download,
-        null,
-        actif = telecharge || enAttente,
-        chargement = enAttente,
-        description = when {
-            telecharge -> "Retirer des téléchargements"
-            enAttente -> "Annuler le téléchargement"
-            else -> "Télécharger"
-        },
-        onClick = { portee.launch { reagirAuRefus(c.horsLigne.basculer(titre), c, nav) } },
-    )
+    Box(Modifier.pulsation(telecharge)) {
+        BoutonFiche(
+            if (telecharge) R.drawable.lucide_circle_check else R.drawable.lucide_download,
+            null,
+            actif = telecharge || enAttente,
+            chargement = enAttente,
+            description = when {
+                telecharge -> "Retirer des téléchargements"
+                enAttente -> "Annuler le téléchargement"
+                else -> "Télécharger"
+            },
+            onClick = { portee.launch { reagirAuRefus(c.horsLigne.basculer(titre), c, nav) } },
+        )
+    }
 }
 
 /**
@@ -144,16 +150,16 @@ fun BoutonTelechargerTitre(titre: Titre) {
  * en cours et titres gardés. `titres` : les téléchargements déjà prêts pour
  * le lecteur (pochettes locales).
  */
-fun LazyListScope.listeTelechargements(titres: List<Titre>, lecture: EtatLecteur) {
-    item(key = "tel-entete") { EnTeteTelechargements() }
-    if (titres.isEmpty()) item(key = "tel-vide") { AucunTelechargement() }
+fun LazyListScope.listeTelechargements(titres: List<Titre>, lecture: EtatLecteur, mouvement: Modifier = Modifier) {
+    item(key = "tel-entete") { Box(mouvement) { EnTeteTelechargements() } }
+    if (titres.isEmpty()) item(key = "tel-vide") { Box(mouvement) { AucunTelechargement() } }
     itemsIndexed(titres, key = { _, t -> "tel-${t.id}" }) { i, t ->
         val c = conteneur()
         val menus = LocalMenus.current
         LigneTitre(
             t, null, t.id == lecture.courant?.id, lecture.enLecture,
             onClick = { c.lecteur.lire(titres, i, "Téléchargements") },
-            modifier = Modifier.animateItem().entree(i),
+            modifier = Modifier.animateItem().entree(i).then(mouvement),
             onAppuiLong = { menus.titre(t, "Téléchargements") },
         )
     }
@@ -247,7 +253,7 @@ private fun EnTeteTelechargements() {
     if (vidage) {
         Confirmation(
             titre = "Tout supprimer ?",
-            texte = "Les ${titres.size} titres téléchargés seront effacés de ce téléphone.",
+            texte = if (titres.size == 1) "Le titre téléchargé sera effacé de ce téléphone." else "Les ${titres.size} titres téléchargés seront effacés de ce téléphone.",
             action = "Supprimer",
             onConfirmer = {
                 hors.telechargements.toutSupprimer()

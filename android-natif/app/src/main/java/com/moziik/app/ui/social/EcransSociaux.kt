@@ -71,6 +71,10 @@ import com.moziik.app.ui.menus.LocalMenus
 import com.moziik.app.ui.navigation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.moziik.app.ui.composants.pulsation
 
 /*
  * Les écrans sociaux du site, dans l'application : le profil d'un membre
@@ -125,6 +129,8 @@ private fun CorpsMembre(profil: ProfilMembre, username: String, onRetour: () -> 
     val m = profil.user
 
     fun basculer() {
+        // Un double toucher ne doit pas envoyer deux demandes contraires.
+        if (envoi) return
         if (session !is EtatSession.Connecte) {
             c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour suivre ce membre."))
             return
@@ -154,13 +160,16 @@ private fun CorpsMembre(profil: ProfilMembre, username: String, onRetour: () -> 
                 pochetteDessinee = { AvatarPlein(m) },
             ) {
                 if (!liens.estMoi) {
-                    BoutonFiche(
-                        if (liens.suivi) R.drawable.lucide_user_check else R.drawable.lucide_user_plus,
-                        if (liens.suivi) "Abonné" else "Suivre",
-                        onClick = ::basculer,
-                        principal = !liens.suivi,
-                        chargement = envoi,
-                    )
+                    // Une pulsation brève quand l'abonnement vient d'être pris, jamais à l'ouverture du profil.
+                    Box(Modifier.pulsation(liens.suivi, amplitude = 0.08f)) {
+                        BoutonFiche(
+                            if (liens.suivi) R.drawable.lucide_user_check else R.drawable.lucide_user_plus,
+                            if (liens.suivi) "Abonné" else "Suivre",
+                            onClick = ::basculer,
+                            principal = !liens.suivi,
+                            chargement = envoi,
+                        )
+                    }
                 }
                 if (liens.mutuel) BoutonFiche(R.drawable.lucide_blend, "Blend", onClick = { nav.blend(username) })
                 profil.artist?.let { a -> BoutonFiche(R.drawable.lucide_mic_vocal, null, onClick = { nav.artiste(a.id) }, description = "Page artiste") }
@@ -209,18 +218,22 @@ fun EcranAmis(onRetour: () -> Unit) {
     var essai by remember { mutableIntStateOf(0) }
     val liste = rememberLazyListState()
     val connecte = session is EtatSession.Connecte
+    val cycle = LocalLifecycleOwner.current
 
     LaunchedEffect(connecte, essai) {
         if (!connecte) return@LaunchedEffect
-        while (true) {
-            runCatching { c.social.activite() to c.social.etat() }
-                .onSuccess { (a, s) ->
-                    activite = a
-                    social = s
-                    echec = false
-                }
-                .onFailure { echec = activite == null }
-            delay(60_000)
+        // Comme la messagerie : pas de relecture en arrière-plan, une relecture dès le retour.
+        cycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                runCatching { c.social.activite() to c.social.etat() }
+                    .onSuccess { (a, s) ->
+                        activite = a
+                        social = s
+                        echec = false
+                    }
+                    .onFailure { echec = activite == null }
+                delay(60_000)
+            }
         }
     }
 

@@ -71,17 +71,17 @@ data class Titre(
     val publie: Boolean get() = status == null || status == "published"
 
     /** Les invités lisibles ; un artiste supprimé depuis laisse un crédit vide, écarté ici. */
-    val invites: List<Invite>
+    val invites: List<ArtisteInvite>
         get() {
             val brut = featuringBrut as? JsonArray ?: return emptyList()
-            return brut.mapNotNull { runCatching { lecteurCredits.decodeFromJsonElement(Invite.serializer(), it) }.getOrNull() }
+            return brut.mapNotNull { runCatching { lecteurCredits.decodeFromJsonElement(ArtisteInvite.serializer(), it) }.getOrNull() }
                 .filter { it.artist?.stageName != null }
         }
 }
 
 /** Un artiste en featuring ; `confirmed` : il a accepté le crédit (CreditsPanel du site). */
 @Serializable
-data class Invite(
+data class ArtisteInvite(
     @Serializable(with = ArtisteSouple::class) val artist: ArtisteCourt? = null,
     val confirmed: Boolean = false,
 )
@@ -458,7 +458,13 @@ data class ArtisteDetail(
     val followersCount: Int = 0,
     val totalPlays: Int = 0,
     val songsCount: Int = 0,
+    /** Absent de la carte résumée (?resume=1) et des réponses anciennes : liste vide. */
+    val socialLinks: List<LienSocial> = emptyList(),
 )
+
+/** Un lien de l'artiste vers un réseau (facebook, instagram, tiktok, youtube, website…). */
+@Serializable
+data class LienSocial(val platform: String = "", val url: String = "")
 
 @Serializable
 data class ArtistesSuivis(val artists: List<ArtisteCarte> = emptyList())

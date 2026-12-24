@@ -248,5 +248,10 @@ private fun CorpsArtiste(donnees: DonneesArtiste, onRetour: () -> Unit) {
                 }
             }
         }
+        // Après la biographie, comme dans l'onglet « À propos » du site ; absent si l'artiste n'en a pas.
+        val reseaux = reseauxLisibles(artiste.socialLinks)
+        if (reseaux.isNotEmpty()) {
+            item(key = "reseaux") { SectionFiche("Sur les réseaux") { RangeeReseaux(reseaux) } }
+        }
     }
 }

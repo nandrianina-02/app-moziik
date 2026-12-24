@@ -75,7 +75,11 @@ class EnvoiFichiers(
                     progression(1f)
                     return
                 }
-                envoye = recu(json) ?: fin
+                val suivant = recu(json) ?: fin
+                // Un stockage qui accepte sans avancer ferait tourner l'envoi sans fin : traité comme une
+                // coupure, il épuise les essais au lieu de les remettre à zéro.
+                if (suivant <= envoye) throw IOException("Le stockage n'a pas pris ce morceau.")
+                envoye = suivant
                 essais = 0
                 progression(envoye.toFloat() / total)
             } catch (e: ErreurApi) {

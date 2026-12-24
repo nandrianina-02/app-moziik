@@ -1,6 +1,8 @@
 package com.moziik.app.ui.bienvenue
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -81,8 +83,15 @@ fun EcranBienvenue(onFini: () -> Unit) {
     var univers by rememberSaveable { mutableStateOf<String?>("general") }
     val genres by c.reglages.genresPreferes.collectAsStateWithLifecycle()
     val session by c.session.etat.collectAsStateWithLifecycle()
+    // Un double appui sur « Découvrir » ou « Passer » ne doit pas terminer deux fois.
+    var termine by remember { mutableStateOf(false) }
 
-    val terminer: () -> Unit = {
+    // Le retour du téléphone revient à l'étape précédente au lieu de quitter l'app.
+    BackHandler(enabled = etape > 0) { etape-- }
+
+    val terminer: () -> Unit = terminer@{
+        if (termine) return@terminer
+        termine = true
         univers?.let { u ->
             c.reglages.universVisiteur = u
             // Un compte déjà connecté garde son choix sur le site, comme depuis les préférences.
@@ -152,7 +161,7 @@ private fun EtapeAccueil() {
         Text("Bienvenue sur Moziik", style = Texte.titreFiche.copy(fontSize = Texte.titreFiche.fontSize * 1.3f), color = p.encre.compose, modifier = Modifier.apparition(1))
         Spacer(Modifier.height(10.dp))
         Text(
-            "Deux questions rapides pour que l'accueil vous ressemble dès maintenant. Tout se change ensuite dans les paramètres.",
+            "Deux questions rapides pour que l'accueil te ressemble dès maintenant. Tout se change ensuite dans les paramètres.",
             style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.apparition(2),
         )
     }
@@ -162,9 +171,9 @@ private fun EtapeAccueil() {
 private fun EtapeUnivers(choisi: String?, onChoisir: (String) -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().padding(top = 32.dp)) {
-        Text("Quelle musique écoutez-vous ?", style = Texte.titreFiche, color = p.encre.compose, modifier = Modifier.apparition(0))
+        Text("Quelle musique écoutes-tu ?", style = Texte.titreFiche, color = p.encre.compose, modifier = Modifier.apparition(0))
         Spacer(Modifier.height(6.dp))
-        Text("L'accueil, la recherche et la radio suivent ce choix. Il change aussi de lui-même selon ce que vous écoutez.", style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.apparition(1))
+        Text("L'accueil, la recherche et la radio suivent ce choix. Il change aussi de lui-même selon ce que tu écoutes.", style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.apparition(1))
         Spacer(Modifier.height(24.dp))
         CarteUnivers(R.drawable.lucide_music_2, "Général", "Tout le catalogue de Moziik", choisi == "general", Modifier.apparition(2)) { onChoisir("general") }
         Spacer(Modifier.height(12.dp))
@@ -203,7 +212,7 @@ private fun CarteUnivers(icone: Int, titre: String, detail: String, choisie: Boo
 private fun EtapeGenres(choisis: Set<String>, onChanger: (Set<String>) -> Unit) {
     val p = LocalPalette.current
     Column(Modifier.fillMaxSize().padding(top = 32.dp)) {
-        Text("Vos genres", style = Texte.titreFiche, color = p.encre.compose, modifier = Modifier.apparition(0))
+        Text("Tes genres", style = Texte.titreFiche, color = p.encre.compose, modifier = Modifier.apparition(0))
         Spacer(Modifier.height(6.dp))
         Text(
             "Jusqu'à $GENRES_MAX. Leurs sélections passent en tête de l'accueil.",
@@ -222,14 +231,19 @@ fun ChoixGenres(choisis: Set<String>, onChanger: (Set<String>) -> Unit, modifier
     val p = LocalPalette.current
     var genres by remember { mutableStateOf<List<String>?>(null) }
     var echec by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    var essai by remember { mutableIntStateOf(0) }
+    LaunchedEffect(essai) {
+        echec = false
         runCatching { c.catalogue.genres() }
             .onSuccess { liste -> genres = liste.filter { it.isNotBlank() && it.lowercase() !in setOf("autre", "divers") } }
             .onFailure { echec = true }
     }
     val liste = genres
     when {
-        echec -> Text("Les genres se chargeront avec le réseau. Vous pourrez les choisir dans les paramètres.", style = Texte.corps, color = p.encreAttenuee.compose, modifier = modifier)
+        echec -> Column(modifier) {
+            Text("Les genres n'ont pas pu être chargés. Vérifie ton réseau.", style = Texte.corps, color = p.encreAttenuee.compose)
+            com.moziik.app.ui.composants.LienTexte("Réessayer", { essai++ }, Modifier.padding(top = 6.dp))
+        }
         liste == null -> Box(modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.TopCenter) { Egaliseur(hauteur = 16.dp) }
         else -> FlowRow(
             modifier.verticalScroll(rememberScrollState()),
@@ -274,10 +288,12 @@ private fun Indicateur(etape: Int) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
         repeat(3) { i ->
+            // Le trait courant s'allonge pendant que le précédent se resserre : l'avancée se lit.
+            val largeur by animateDpAsState(if (i == etape) 22.dp else 8.dp, tween(Mouvement.ENTREE_PAGE, easing = Mouvement.sortieDouce), label = "indicateur")
             Box(
                 Modifier
                     .height(4.dp)
-                    .width(if (i == etape) 22.dp else 8.dp)
+                    .width(largeur)
                     .clip(CircleShape)
                     .background(if (i == etape) p.accent.compose else p.bordure.compose),
             )

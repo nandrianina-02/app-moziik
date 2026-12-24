@@ -169,6 +169,7 @@ fun EcranNotifications(onRetour: () -> Unit) {
         if (avis.riche) annonce = avis else avis.link?.let(suivreLien)
     }
 
+    val etatTirer = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
     PullToRefreshBox(
         isRefreshing = rafraichit,
         onRefresh = {
@@ -178,7 +179,12 @@ fun EcranNotifications(onRetour: () -> Unit) {
                 rafraichit = false
             }
         },
+        state = etatTirer,
         modifier = Modifier.fillMaxSize(),
+        // Le logo Moziik, comme sur l'accueil, au lieu de la roue générique de Material.
+        indicator = {
+            com.moziik.app.ui.accueil.IndicateurActualisation(etatTirer, actif = rafraichit, modifier = Modifier.align(Alignment.TopCenter))
+        },
     ) {
         LazyColumn(Modifier.fillMaxSize(), state = etatListe, contentPadding = PaddingValues(bottom = 32.dp)) {
             stickyHeader(key = "retour") { BarreCollante(onRetour, "Notifications", etatListe) }

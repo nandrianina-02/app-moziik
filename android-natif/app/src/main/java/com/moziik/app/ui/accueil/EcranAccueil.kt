@@ -237,7 +237,7 @@ fun EcranAccueil() {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun IndicateurActualisation(etat: PullToRefreshState, actif: Boolean, modifier: Modifier = Modifier) {
+internal fun IndicateurActualisation(etat: PullToRefreshState, actif: Boolean, modifier: Modifier = Modifier) {
     val p = LocalPalette.current
     val tire = etat.distanceFraction
     if (!actif && tire <= 0f) return

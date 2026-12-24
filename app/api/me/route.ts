@@ -10,6 +10,11 @@ import Comment from "@/models/Comment";
 import Notification from "@/models/Notification";
 import RefreshToken from "@/models/RefreshToken";
 import Subscription from "@/models/Subscription";
+import Play from "@/models/Play";
+import AppareilPush from "@/models/AppareilPush";
+import SelectionPersonnelle from "@/models/SelectionPersonnelle";
+import SessionEcoute from "@/models/SessionEcoute";
+import AuthRelay from "@/models/AuthRelay";
 import { ApiError, withApiErrors } from "@/lib/apiError";
 import { requireAuthUser } from "@/lib/mobileAuth";
 
@@ -20,7 +25,8 @@ import { requireAuthUser } from "@/lib/mobileAuth";
  * emporte ses titres, ses albums et ses évènements, faute de quoi le
  * catalogue garderait des références vers un artiste qui n'existe plus.
  * S'y ajoute ce qui n'appartient qu'à la personne — playlists,
- * commentaires, notifications, sessions, abonnement.
+ * commentaires, notifications, sessions, abonnement, appareils de push,
+ * sélections personnelles, écoutes à plusieurs ; ses écoutes deviennent anonymes.
  *
  * Un abonnement Stripe encore actif n'est pas résilié ici : Moziik n'a pas
  * la main dessus sans appeler Stripe, et supprimer le compte sans le dire
@@ -58,6 +64,14 @@ export const DELETE = withApiErrors(async (req: Request) => {
     Notification.deleteMany({ recipient: user._id }),
     RefreshToken.deleteMany({ user: user._id }),
     Subscription.deleteMany({ user: user._id }),
+    // Le téléphone ne doit plus recevoir de push d'un compte qui n'existe plus.
+    AppareilPush.deleteMany({ user: user._id }),
+    SelectionPersonnelle.deleteMany({ user: user._id }),
+    SessionEcoute.deleteMany({ hote: user._id }),
+    AuthRelay.deleteMany({ user: user._id }),
+    // Les écoutes restent comptées (classements, statistiques des artistes) mais ne
+    // désignent plus personne : elles deviennent des écoutes anonymes.
+    Play.updateMany({ user: user._id }, { $unset: { user: 1 } }),
   ]);
 
   await user.deleteOne();

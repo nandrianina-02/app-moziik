@@ -76,6 +76,7 @@ import com.moziik.app.ui.fiches.BlocCommentaires
 import com.moziik.app.donnees.horsligne.ActionGardee
 import com.moziik.app.lecteur.Veille
 import com.moziik.app.ui.composants.rememberTeintePochette
+import com.moziik.app.ui.composants.pulsation
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.Brush
@@ -794,9 +795,20 @@ internal fun BoutonAime(courant: TitreLu, taille: Dp = 44.dp, icone: Dp = 22.dp)
     val connecte = session is EtatSession.Connecte
     val menus = LocalMenus.current
     var aime by remember(courant.id) { mutableStateOf(false) }
+    // Le cœur pulse quand la personne aime, jamais quand l'état lu au site arrive : d'où cet état à part.
+    var aimeParGeste by remember(courant.id) { mutableStateOf(false) }
+    // Un double toucher envoyait deux bascules au site, qui s'annulaient : une seule à la fois.
+    var envoi by remember(courant.id) { mutableStateOf(false) }
     val portee = rememberCoroutineScope()
-    LaunchedEffect(courant.id, connecte) {
-        aime = connecte && appel { c.reseau.api.aime(courant.id).liked }.getOrDefault(false)
+    // Relu aussi à chaque changement de la bibliothèque : le cœur du mini-lecteur, resté composé
+    // sous le plein écran, suit un j'aime donné dans l'autre ou depuis le menu d'un titre.
+    LaunchedEffect(courant.id, connecte, menus.version) {
+        // Sans réseau, l'état affiché reste : une relecture ratée ne doit pas éteindre un cœur allumé.
+        if (!connecte) {
+            aime = false
+        } else {
+            appel { c.reseau.api.aime(courant.id).liked }.onSuccess { aime = it }
+        }
     }
     Box(
         Modifier
@@ -807,8 +819,11 @@ internal fun BoutonAime(courant: TitreLu, taille: Dp = 44.dp, icone: Dp = 22.dp)
                     c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour aimer un son."))
                     return@clickable
                 }
+                if (envoi) return@clickable
                 val avant = aime
                 aime = !avant
+                aimeParGeste = !avant
+                envoi = true
                 portee.launch {
                     appel { c.reseau.api.basculerAime(courant.id) }
                         .onSuccess {
@@ -821,16 +836,18 @@ internal fun BoutonAime(courant: TitreLu, taille: Dp = 44.dp, icone: Dp = 22.dp)
                                 c.alertes.signaler(AlerteLecture.Message("Pas de réseau : ton j'aime sera envoyé au retour de la connexion."))
                             } else {
                                 aime = avant
+                                aimeParGeste = false
                                 c.alertes.signaler(AlerteLecture.Message(messageErreur(it)))
                             }
                         }
+                    envoi = false
                 }
             }
             .semantics { contentDescription = if (aime) "Ne plus aimer" else "J'aime" },
         contentAlignment = Alignment.Center,
     ) {
-        // Un fondu entre les deux cœurs, sans rebond : le j'aime se confirme, il ne fait pas de numéro.
-        androidx.compose.animation.Crossfade(aime, animationSpec = tween(com.moziik.app.theme.Mouvement.VOILE), label = "aime") { a ->
+        // Un fondu entre les deux cœurs, et une brève pulsation en cloche quand la personne aime.
+        androidx.compose.animation.Crossfade(aime, modifier = Modifier.pulsation(aimeParGeste), animationSpec = tween(com.moziik.app.theme.Mouvement.VOILE), label = "aime") { a ->
             Icone(
                 if (a) R.drawable.lucide_heart_plein else R.drawable.lucide_heart,
                 description = null,

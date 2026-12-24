@@ -57,6 +57,9 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.withTimeoutOrNull
+import android.media.AudioManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 
 /** Canal de la notification de lecture, repris de l'app Capacitor : les réglages de l'utilisateur sur ce canal sont gardés. */
 private const val CANAL = "moziik_lecture"
@@ -67,6 +70,22 @@ private const val FONDU_MS = 8_000L
 /** Plafond du site pour le temps déclaré d'une écoute (6 heures). */
 private const val ECOUTE_MAX_SECONDES = 21_600
 private const val HISTORIQUE_MAX = 60
+/** Relances automatiques après une coupure réseau, sur deux minutes au plus : jamais en boucle. */
+private const val RELANCES_RESEAU_MAX = 3
+private const val FENETRE_RELANCES_MS = 2 * 60_000L
+/** Au-delà, la musique ne repart plus seule au retour du réseau : la personne serait surprise. */
+private const val ATTENTE_RESEAU_MS = 3 * 60_000L
+/** Pause laissée au réseau revenu pour s'établir, multipliée par le rang de la relance. */
+private const val PAS_RELANCE_MS = 3_000L
+/** Un appel très long ne laisse pas une attente ouverte indéfiniment. */
+private const val ATTENTE_APPEL_MAX_MS = 2 * 60 * 60_000L
+private const val MESSAGE_RESEAU_ATTENTE = "Connexion perdue. La lecture reprendra au retour du réseau."
+/** Essais de chargement : trois pour un début de titre, six en plein titre (réseau présent). */
+private const val ESSAIS_DEBUT = 3
+private const val ESSAIS_EN_COURS = 6
+/** Sans réseau en plein titre : un essai toutes les cinq secondes, cinq minutes au plus. */
+private const val ATTENTE_HORS_RESEAU_MS = 5_000L
+private const val ESSAIS_MAX = 60
 
 private fun Throwable.chaine(): List<Throwable> = generateSequence(this) { it.cause }.take(8).toList()
 
@@ -143,7 +162,7 @@ class ServiceLecture : MediaLibraryService() {
                     .build()
         }
         val joueur = ExoPlayer.Builder(this, rendus)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(fichiers).setLoadErrorHandlingPolicy(PolitiqueErreurs()))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(fichiers).setLoadErrorHandlingPolicy(PolitiqueErreurs { c.horsLigne.horsReseau.value }))
             // Démarrage rapide : la lecture part dès une seconde en mémoire (deux après une coupure),
             // et le tampon monte jusqu'à une minute, ce qui couvre aussi le début du titre suivant.
             .setLoadControl(
@@ -159,6 +178,7 @@ class ServiceLecture : MediaLibraryService() {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             // Casque débranché : pause, plutôt que de continuer sur le haut-parleur.
             .setHandleAudioBecomingNoisy(true)
+            // Processeur et Wi-Fi gardés éveillés pendant la lecture en flux, écran éteint.
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         joueur.addListener(Ecouteur(joueur))
@@ -176,11 +196,14 @@ class ServiceLecture : MediaLibraryService() {
             }
         }
         portee.launch {
+            var tour = 0
             while (true) {
                 if (joueur.isPlaying) {
                     val duree = joueur.duration.takeIf { it != C.TIME_UNSET } ?: 0L
                     GadgetLecture.progression(this@ServiceLecture, joueur.currentPosition, duree)
                     joueur.currentMediaItem?.let { c.positionsLongues.garder(it.mediaId, joueur.currentPosition, duree) }
+                    // Toutes les six secondes : si Android tue le processus, la position perdue reste courte (E10).
+                    if (++tour % 2 == 0) garderReprise(this@ServiceLecture, joueur)
                 }
                 delay(3_000)
             }
@@ -318,16 +341,20 @@ class ServiceLecture : MediaLibraryService() {
     /**
      * L'app retirée des applications récentes : la musique en cours
      * continue, comme dans tout lecteur ; une lecture en pause s'arrête et
-     * libère sa notification.
+     * libère sa notification. Un service qui n'est plus au premier plan
+     * (lecture en attente du réseau, par exemple) doit s'arrêter aussi :
+     * laissé tel quel, Android le tuerait puis le relancerait sans file.
      */
     override fun onTaskRemoved(rootIntent: Intent?) {
         val joueur = session?.player
-        if (joueur == null || !joueur.playWhenReady || joueur.mediaItemCount == 0 || joueur.playbackState == Player.STATE_ENDED) {
-            stopSelf()
+        if (joueur == null || !isPlaybackOngoing() || !joueur.playWhenReady || joueur.mediaItemCount == 0 || joueur.playbackState == Player.STATE_ENDED) {
+            joueur?.let { garderReprise(this, it) }
+            pauseAllPlayersAndStopSelf()
         }
     }
 
     override fun onDestroy() {
+        session?.player?.let { garderReprise(this, it) }
         GadgetLecture.auRepos(this)
         declarer(compteur.terminer(SystemClock.elapsedRealtime()))
         session?.run {
@@ -388,13 +415,18 @@ class ServiceLecture : MediaLibraryService() {
             return Futures.immediateFuture(resultat)
         }
 
-        /** Lecture demandée sans file (casque Bluetooth, voiture, gadget) : la dernière file reprend. */
+        /**
+         * Lecture demandée sans file (casque Bluetooth, voiture, gadget) : la dernière file reprend.
+         * Ses adresses passent par complet(), comme toute file : la qualité suit le réglage et
+         * l'économie de données, au lieu de la qualité haute posée par défaut à la sauvegarde.
+         */
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
-            repriseSauvegardee(this@ServiceLecture, BuildConfig.SITE)?.let { Futures.immediateFuture(it) }
-                ?: Futures.immediateFailedFuture(UnsupportedOperationException("Aucune file à reprendre"))
+            repriseSauvegardee(this@ServiceLecture, BuildConfig.SITE)?.let {
+                Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(it.mediaItems.map(::complet), it.startIndex, it.startPositionMs))
+            } ?: Futures.immediateFailedFuture(UnsupportedOperationException("Aucune file à reprendre"))
 
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
@@ -433,11 +465,54 @@ class ServiceLecture : MediaLibraryService() {
 
     private inner class Ecouteur(private val joueur: ExoPlayer) : Player.Listener {
         private var bascule: kotlinx.coroutines.Job? = null
+        /** L'attente du réseau après une coupure, et combien de relances ont déjà eu lieu récemment. */
+        private var relanceReseau: Job? = null
+        private var relancesReseau = 0
+        private var derniereRelance = 0L
+        /** L'attente de la fin d'un appel qui a pris le son pour de bon. */
+        private var finAppel: Job? = null
 
         override fun onEvents(player: Player, events: Player.Events) {
             if (events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_METADATA_CHANGED, Player.EVENT_TIMELINE_CHANGED)) {
                 GadgetLecture.actualiser(this@ServiceLecture, joueur, portee)
             }
+            // La file sauvegardée à chaque changement, la position à chaque pause (E10). Ici, dans le
+            // service, et non dans l'app : la lecture continue écran éteint, l'app fermée.
+            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED)) {
+                garderReprise(this@ServiceLecture, joueur)
+            }
+        }
+
+        /**
+         * Un appel prend en principe le son pour un temps : Media3 met alors en pause puis
+         * reprend seul. Certaines applications d'appel le prennent pour de bon, et la musique
+         * ne repartait plus. Si le téléphone est en appel à ce moment, la lecture reprend
+         * quand il raccroche, sauf si la personne a relancé ou changé de titre entre-temps.
+         */
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady) {
+                finAppel?.cancel()
+                return
+            }
+            if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS || !enAppel()) return
+            val id = joueur.currentMediaItem?.mediaId ?: return
+            finAppel?.cancel()
+            finAppel = portee.launch {
+                val fini = withTimeoutOrNull(ATTENTE_APPEL_MAX_MS) {
+                    while (enAppel()) delay(1_000)
+                } != null
+                // Une seconde après le raccroché : le téléphone rend le son à la musique.
+                delay(1_000)
+                if (fini && !joueur.playWhenReady && joueur.currentMediaItem?.mediaId == id && joueur.playbackState != Player.STATE_ENDED) {
+                    if (joueur.playbackState == Player.STATE_IDLE) joueur.prepare()
+                    joueur.play()
+                }
+            }
+        }
+
+        private fun enAppel(): Boolean {
+            val audio = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            return audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_IN_COMMUNICATION || audio.mode == AudioManager.MODE_RINGTONE
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -465,6 +540,10 @@ class ServiceLecture : MediaLibraryService() {
                 while (historique.size > HISTORIQUE_MAX) historique.removeFirst()
             }
             relance = null
+            // Un autre titre : les attentes du titre précédent (réseau, fin d'appel) ne valent plus.
+            relanceReseau?.cancel()
+            finAppel?.cancel()
+            relancesReseau = 0
             prolonger()
         }
 
@@ -508,8 +587,16 @@ class ServiceLecture : MediaLibraryService() {
                     joueur.prepare()
                 }
                 refus == null && hote == null && chaine.any { it is IOException } -> {
+                    val voulue = joueur.playWhenReady
                     joueur.pause()
-                    conteneur.alertes.signaler(AlerteLecture.Message("Connexion impossible. Vérifie ton réseau et réessaie."))
+                    val maintenant = SystemClock.elapsedRealtime()
+                    if (maintenant - derniereRelance > FENETRE_RELANCES_MS) relancesReseau = 0
+                    if (voulue && courant != null && relancesReseau < RELANCES_RESEAU_MAX) {
+                        conteneur.alertes.signaler(AlerteLecture.Message(MESSAGE_RESEAU_ATTENTE))
+                        relancerAuRetourDuReseau(courant.mediaId)
+                    } else {
+                        conteneur.alertes.signaler(AlerteLecture.Message("Connexion impossible. Vérifie ton réseau et réessaie."))
+                    }
                 }
                 else -> {
                     joueur.pause()
@@ -542,6 +629,28 @@ class ServiceLecture : MediaLibraryService() {
                         succes = true,
                     ),
                 )
+            }
+        }
+
+        /**
+         * La lecture coupée par le réseau repart seule quand il revient, au même endroit.
+         * Bornée : trois relances en deux minutes au plus, et rien après trois minutes
+         * d'attente. Si la personne a relancé, changé de titre ou vidé la file, rien ne bouge.
+         */
+        private fun relancerAuRetourDuReseau(id: String) {
+            relancesReseau++
+            relanceReseau?.cancel()
+            relanceReseau = portee.launch {
+                val revenu = withTimeoutOrNull(ATTENTE_RESEAU_MS) { conteneur.horsLigne.horsReseau.first { !it } } != null
+                if (!revenu) return@launch
+                delay(PAS_RELANCE_MS * relancesReseau)
+                if (joueur.currentMediaItem?.mediaId != id || joueur.playWhenReady || joueur.playbackState != Player.STATE_IDLE) return@launch
+                derniereRelance = SystemClock.elapsedRealtime()
+                joueur.prepare()
+                joueur.play()
+                // Le message d'attente, s'il n'a pas encore été vu, n'a plus lieu d'être.
+                val alertes = conteneur.alertes
+                if (alertes.alerte.value == AlerteLecture.Message(MESSAGE_RESEAU_ATTENTE)) alertes.oublier()
             }
         }
 
@@ -599,13 +708,29 @@ class ServiceLecture : MediaLibraryService() {
         }
     }
 
-    /** Un refus du site ou de l'hébergeur ne s'arrange pas en réessayant : l'erreur remonte tout de suite. */
-    private class PolitiqueErreurs : DefaultLoadErrorHandlingPolicy() {
+    /**
+     * Un refus du site ou de l'hébergeur ne s'arrange pas en réessayant : l'erreur remonte tout de suite.
+     *
+     * Une coupure réseau en plein titre (tunnel, ascenseur, passage du Wi-Fi au mobile) ne
+     * l'arrête pas : tant que le téléphone n'a pas de réseau, le chargement est retenté toutes
+     * les cinq secondes, cinq minutes au plus. Le lecteur reste « en chargement », donc au
+     * premier plan avec son verrou de réveil, et repart seul au retour du réseau. Un titre qui
+     * n'a encore rien chargé échoue vite, comme avant : sinon toucher un titre sans réseau
+     * laisserait l'égaliseur tourner de longues minutes.
+     */
+    private class PolitiqueErreurs(private val horsReseau: () -> Boolean) : DefaultLoadErrorHandlingPolicy(ESSAIS_MAX) {
         override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
             val definitive = loadErrorInfo.exception.chaine().any {
                 it is ErreurFlux || (it is HttpDataSource.InvalidResponseCodeException && it.responseCode in 400..499)
             }
-            return if (definitive) C.TIME_UNSET else super.getRetryDelayMsFor(loadErrorInfo)
+            if (definitive) return C.TIME_UNSET
+            val delai = super.getRetryDelayMsFor(loadErrorInfo)
+            if (delai == C.TIME_UNSET) return C.TIME_UNSET
+            val evenement = loadErrorInfo.loadEventInfo
+            val enCours = evenement.dataSpec.position > 0 || evenement.bytesLoaded > 0
+            if (enCours && horsReseau()) return ATTENTE_HORS_RESEAU_MS
+            // Les essais habituels de Media3 : trois pour un début de titre, six en plein titre.
+            return if (loadErrorInfo.errorCount > (if (enCours) ESSAIS_EN_COURS else ESSAIS_DEBUT)) C.TIME_UNSET else delai
         }
     }
 }

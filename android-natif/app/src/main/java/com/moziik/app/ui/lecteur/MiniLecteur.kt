@@ -37,6 +37,7 @@ import com.moziik.app.ui.composants.Icone
 import com.moziik.app.ui.composants.NomArtiste
 import com.moziik.app.ui.composants.Pochette
 import com.moziik.app.ui.composants.rememberTeintePochette
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import com.moziik.app.ui.horsligne.PastilleTelechargement
@@ -206,10 +207,27 @@ fun BoutonLecture(etat: EtatLecteur, lecteur: Lecteur, taille: Int) {
             .semantics { contentDescription = libelle },
         contentAlignment = Alignment.Center,
     ) {
-        when {
-            etat.attente -> Egaliseur(hauteur = (taille * 0.36f).dp, libelle = "Chargement du son", couleur = p.base.compose)
-            etat.enLecture -> Icone(R.drawable.lucide_pause_plein, description = null, teinte = p.base.compose, taille = (taille * 0.42f).dp)
-            else -> Icone(R.drawable.lucide_play_plein, description = null, teinte = p.base.compose, taille = (taille * 0.42f).dp, modifier = Modifier.padding(start = 2.dp))
+        // Lecture, pause et chargement se relaient en fondu bref : le changement se voit sans
+        // détourner l'attention, ni rotation ni rebond. Chaque état occupe tout le bouton, pour
+        // que l'égaliseur et les icônes restent centrés pendant le fondu.
+        val affiche = when {
+            etat.attente -> AffichageLecture.CHARGEMENT
+            etat.enLecture -> AffichageLecture.PAUSE
+            else -> AffichageLecture.LECTURE
+        }
+        Crossfade(affiche, animationSpec = tween(FONDU_BOUTON_MS, easing = Mouvement.standard), label = "lecture") { a ->
+            Box(Modifier.size(taille.dp), contentAlignment = Alignment.Center) {
+                when (a) {
+                    AffichageLecture.CHARGEMENT -> Egaliseur(hauteur = (taille * 0.36f).dp, libelle = "Chargement du son", couleur = p.base.compose)
+                    AffichageLecture.PAUSE -> Icone(R.drawable.lucide_pause_plein, description = null, teinte = p.base.compose, taille = (taille * 0.42f).dp)
+                    AffichageLecture.LECTURE -> Icone(R.drawable.lucide_play_plein, description = null, teinte = p.base.compose, taille = (taille * 0.42f).dp, modifier = Modifier.padding(start = 2.dp))
+                }
+            }
         }
     }
 }
+
+/** Ce que montre le bouton Lecture : l'action qu'il fera, ou le chargement en cours. */
+private enum class AffichageLecture { CHARGEMENT, PAUSE, LECTURE }
+
+private const val FONDU_BOUTON_MS = 180

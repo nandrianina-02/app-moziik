@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Réglages de lecture : demander à Android de ne plus limiter Moziik en arrière-plan (téléphones qui tuent les apps). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- La lecture n'en a pas besoin (session média) ; la fin d'un téléchargement si, demandée au premier téléchargement. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 

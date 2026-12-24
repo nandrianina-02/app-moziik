@@ -143,6 +143,12 @@ data class AEcouter(val titres: List<Titre>, val source: String)
 
 fun heureLocale(): Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
 
+/** Les intérêts marqués par un compte pendant cette session (voir Catalogue.interets). */
+data class InteretsConnus(val compte: String? = null, val etats: Map<String, EtatInteret> = emptyMap()) {
+    /** L'état connu d'un évènement pour ce compte, ou null : celui du chargement fait alors foi. */
+    fun de(compte: String?, id: String): EtatInteret? = if (compte == this.compte) etats[id] else null
+}
+
 /**
  * L'accès au catalogue : accueil, recherche, et ce qu'il faut charger pour
  * lancer un album, une playlist, un artiste, un genre ou la station.
@@ -308,7 +314,25 @@ class Catalogue(
         return appel { api.configuration().currency }.getOrNull()?.also { deviseConnue = it } ?: "EUR"
     }
 
-    suspend fun basculerInteret(id: String): EtatInteret = appel { api.basculerInteret(id) }.getOrThrow()
+    private val _interets = kotlinx.coroutines.flow.MutableStateFlow(InteretsConnus())
+
+    /**
+     * Les intérêts basculés depuis le lancement : la liste des évènements et la
+     * fiche lisent le même état, sans se recopier l'une l'autre ni attendre un
+     * rechargement.
+     */
+    val interets: kotlinx.coroutines.flow.StateFlow<InteretsConnus> = _interets
+
+    suspend fun basculerInteret(id: String): EtatInteret {
+        val compte = compte()
+        val etat = appel { api.basculerInteret(id) }.getOrThrow()
+        // Un autre compte connecté entre-temps : ses intérêts ne sont pas ceux d'avant.
+        synchronized(_interets) {
+            val connus = _interets.value.takeIf { it.compte == compte } ?: InteretsConnus(compte)
+            _interets.value = connus.copy(etats = connus.etats + (id to etat))
+        }
+        return etat
+    }
 
     /** Les titres d'une station de la page Radio, mélangés comme sur le site. */
     suspend fun station(station: StationRadio): AEcouter {

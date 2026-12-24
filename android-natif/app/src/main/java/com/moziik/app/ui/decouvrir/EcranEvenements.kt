@@ -66,7 +66,6 @@ import com.moziik.app.ui.ouvrirLien
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.moziik.app.ui.composants.pulsation
-import com.moziik.app.ui.composants.rememberMemoire
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -120,11 +119,14 @@ private fun CorpsEvenements(liste: ListeEvenements, onRetour: () -> Unit) {
     val p = LocalPalette.current
     val portee = rememberCoroutineScope()
     val session by c.session.etat.collectAsStateWithLifecycle()
-    // Les intérêts marqués ici, gardés tant que l'écran reste dans la pile : au retour d'une fiche
-    // évènement, les cœurs revenaient à l'état du chargement initial.
-    val interets = rememberMemoire("interets") { mutableStateMapOf<String, Boolean>() }.value
-    val nombres = rememberMemoire("interesses") { mutableStateMapOf<String, Int>() }.value
+    // Les intérêts basculés ici ou sur une fiche évènement : un même état, tenu par le catalogue,
+    // que la liste suit sans attendre d'être rechargée.
+    val connus by c.catalogue.interets.collectAsStateWithLifecycle()
+    val compte = (session as? EtatSession.Connecte)?.utilisateur?.id
+    // L'état affiché pendant l'envoi, avant la réponse du site ; retiré ensuite au profit de `connus`.
     val envois = remember { mutableStateMapOf<String, Boolean>() }
+    val interesse: (Evenement) -> Boolean = { e -> envois[e.id] ?: connus.de(compte, e.id)?.interested ?: (e.id in liste.interestedIds) }
+    val interesses: (Evenement) -> Int = { e -> connus.de(compte, e.id)?.interestedCount ?: e.interestedCount }
     val maintenant = remember { System.currentTimeMillis() }
     val (passes, prochains) = remember(liste) {
         liste.events.map { it to instant(it.date) }.partition { (_, d) -> momentDe(d, maintenant) == Moment.PASSE }
@@ -133,21 +135,13 @@ private fun CorpsEvenements(liste: ListeEvenements, onRetour: () -> Unit) {
     val basculer: (Evenement) -> Unit = { e ->
         if (session !is EtatSession.Connecte) {
             c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour marquer ton intérêt."))
-        } else if (envois[e.id] != true) {
+        } else if (e.id !in envois) {
             // Un second appui pendant l'envoi aurait envoyé une seconde bascule, croisée avec la première.
-            val avant = interets[e.id] ?: (e.id in liste.interestedIds)
-            interets[e.id] = !avant
-            envois[e.id] = true
+            envois[e.id] = !interesse(e)
             portee.launch {
+                // Réussie, la bascule est inscrite au catalogue ; manquée, l'état d'avant revient seul.
                 runCatching { c.catalogue.basculerInteret(e.id) }
-                    .onSuccess {
-                        interets[e.id] = it.interested
-                        nombres[e.id] = it.interestedCount
-                    }
-                    .onFailure {
-                        interets[e.id] = avant
-                        if (it !is CancellationException) c.alertes.signaler(AlerteLecture.Message(messageErreur(it)))
-                    }
+                    .onFailure { if (it !is CancellationException) c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
                 envois.remove(e.id)
             }
         }
@@ -164,14 +158,14 @@ private fun CorpsEvenements(liste: ListeEvenements, onRetour: () -> Unit) {
             item(key = "prochains") { EnTeteSection("À venir", modifier = Modifier.padding(top = 8.dp)) }
             itemsIndexed(prochains, key = { _, it -> it.first.id }) { i, (e, d) ->
                 Box(Modifier.entree(i)) {
-                    CarteEvenement(e, momentDe(d, maintenant), d, interets[e.id] ?: (e.id in liste.interestedIds), nombres[e.id] ?: e.interestedCount) { basculer(e) }
+                    CarteEvenement(e, momentDe(d, maintenant), d, interesse(e), interesses(e)) { basculer(e) }
                 }
             }
         }
         if (passes.isNotEmpty()) {
             item(key = "passes") { EnTeteSection("Passés", modifier = Modifier.padding(top = 8.dp)) }
             items(passes.reversed(), key = { it.first.id }) { (e, d) ->
-                CarteEvenement(e, Moment.PASSE, d, interets[e.id] ?: (e.id in liste.interestedIds), nombres[e.id] ?: e.interestedCount) { basculer(e) }
+                CarteEvenement(e, Moment.PASSE, d, interesse(e), interesses(e)) { basculer(e) }
             }
         }
     }

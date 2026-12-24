@@ -30,7 +30,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,7 +66,6 @@ import com.moziik.app.ui.ouvrirLien
 import com.moziik.app.ui.partager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.semantics.Role
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -120,9 +118,12 @@ private fun CorpsEvenement(donnees: DonneesEvenement, onRetour: () -> Unit) {
     val fin = remember(e.endDate) { e.endDate?.let(::instant) }
     val maintenant = remember { System.currentTimeMillis() }
     val moment = momentDe(date, maintenant)
-    // Gardés au retour : ouvrir un artiste de la programmation puis revenir ramenait l'état du chargement.
-    var interesse by rememberSaveable(e.id) { mutableStateOf(e.viewerInterested) }
-    var interesses by rememberSaveable(e.id) { mutableIntStateOf(e.interestedCount) }
+    // L'intérêt basculé ici ou dans la liste des évènements : un même état, tenu par le catalogue,
+    // gardé au retour d'une fiche ouverte depuis celle-ci (artiste de la programmation).
+    val connus by c.catalogue.interets.collectAsStateWithLifecycle()
+    val connu = connus.de((session as? EtatSession.Connecte)?.utilisateur?.id, e.id)
+    val interesse = connu?.interested ?: e.viewerInterested
+    val interesses = connu?.interestedCount ?: e.interestedCount
     var bascule by remember { mutableStateOf(false) }
 
     val quand = date?.let {
@@ -185,11 +186,8 @@ private fun CorpsEvenement(donnees: DonneesEvenement, onRetour: () -> Unit) {
                             } else if (!bascule) {
                                 bascule = true
                                 portee.launch {
+                                    // Réussie, la bascule est inscrite au catalogue, que la fiche et la liste suivent.
                                     runCatching { c.catalogue.basculerInteret(e.id) }
-                                        .onSuccess {
-                                            interesse = it.interested
-                                            interesses = it.interestedCount
-                                        }
                                         .onFailure { if (it !is CancellationException) c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
                                     bascule = false
                                 }

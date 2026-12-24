@@ -20,7 +20,14 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 /** Les diapositives lisibles de la bannière ; une diapositive d'une forme inattendue est écartée. */
-fun diaposDe(accueil: Accueil): List<Diapo> = accueil.hero.mapNotNull { lire(Diapo.serializer(), it) }
+fun diaposDe(accueil: Accueil): List<Diapo> = accueil.hero.mapNotNull { lire(Diapo.serializer(), it) }.filter { it.nomAffiche().isNotBlank() }
+
+/**
+ * Le nom que la diapositive affiche. Les titres décodés valent "" quand le site les omet :
+ * une diapositive sans nom serait une bannière vide, elle est écartée comme une illisible.
+ */
+private fun Diapo.nomAffiche(): String =
+    song?.title ?: album?.title ?: playlist?.title ?: artist?.stageName ?: event?.title ?: custom?.title ?: ""
 
 /** Une section de l'accueil, lue selon sa clé. */
 sealed interface Section {

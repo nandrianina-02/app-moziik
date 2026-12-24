@@ -2,8 +2,6 @@ package com.moziik.app.lecteur
 
 import android.content.ComponentName
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -46,37 +44,15 @@ class Lecteur(private val contexte: Context, private val site: String) {
     private val _etat = MutableStateFlow(EtatLecteur())
     val etat: StateFlow<EtatLecteur> = _etat.asStateFlow()
 
+    // La file et la position sont sauvegardées par le service (garderReprise) : c'est lui qui
+    // joue, y compris quand l'app n'est plus à l'écran et que cette télécommande est libérée.
     private val ecouteur = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) {
-            publier()
-            // La file sauvegardée à chaque changement, la position à chaque pause (E10).
-            if (events.containsAny(Player.EVENT_TIMELINE_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED)) sauvegarder()
-            if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) {
-                minuterie.removeCallbacks(sauvegardePeriodique)
-                if (player.isPlaying) minuterie.postDelayed(sauvegardePeriodique, SAUVEGARDE_MS)
-            }
-        }
+        override fun onEvents(player: Player, events: Player.Events) = publier()
     }
 
     // ------------------------------------------------------------ Reprise (E10)
 
-    private val fichierReprise = fichierDeReprise(contexte)
     private var repriseFaite = false
-    private val minuterie = Handler(Looper.getMainLooper())
-    /** La position, toutes les 5 secondes pendant la lecture : une coupure brutale ne la perd pas. */
-    private val sauvegardePeriodique: Runnable = object : Runnable {
-        override fun run() {
-            sauvegarder()
-            if (controleur?.isPlaying == true) minuterie.postDelayed(this, SAUVEGARDE_MS)
-        }
-    }
-
-    private fun sauvegarder() {
-        val c = controleur ?: return
-        if (c.mediaItemCount == 0) return
-        val reprise = Reprise((0 until c.mediaItemCount).map { c.getMediaItemAt(it).versTitreLu() }, c.currentMediaItemIndex, c.currentPosition)
-        runCatching { fichierReprise.writeText(JsonMoziik.encodeToString(Reprise.serializer(), reprise)) }
-    }
 
     /**
      * Au lancement, si le service n'a plus de file : la dernière file,
@@ -100,6 +76,13 @@ class Lecteur(private val contexte: Context, private val site: String) {
             val c = runCatching { futur.get() }.getOrNull()
             if (c == null || connexion !== futur) {
                 c?.release()
+                // Connexion refusée par le service : sans cette remise à zéro, `connexion` restait posée
+                // et plus aucune commande ne passait jusqu'au prochain retour dans l'app. Les gestes en
+                // attente sont abandonnés plutôt que rejoués plus tard, hors de propos.
+                if (connexion === futur) {
+                    connexion = null
+                    enAttente.clear()
+                }
                 return@addListener
             }
             controleur = c
@@ -112,8 +95,8 @@ class Lecteur(private val contexte: Context, private val site: String) {
     }
 
     fun liberer() {
-        sauvegarder()
-        minuterie.removeCallbacks(sauvegardePeriodique)
+        // Un geste fait juste avant de quitter l'app ne doit pas se rejouer au retour, des minutes plus tard.
+        enAttente.clear()
         controleur?.removeListener(ecouteur)
         connexion?.let { MediaController.releaseFuture(it) }
         connexion = null
@@ -168,10 +151,14 @@ class Lecteur(private val contexte: Context, private val site: String) {
         if (c.mediaItemCount == 0) lire(jouables, 0, source) else c.addMediaItems(jouables.map { it.versElement(site, source) })
     }
 
-    /** Lecture/pause. Après une erreur ou la fin de la file, Lecture repart vraiment. */
+    /**
+     * Lecture/pause. Après une erreur ou la fin de la file, Lecture repart vraiment.
+     * Pendant la mise en mémoire, le bouton (qui montre alors l'égaliseur) met en pause :
+     * `isPlaying` y est faux, et l'appui relançait une lecture déjà demandée.
+     */
     fun basculer() = avec { c ->
         when {
-            c.isPlaying -> c.pause()
+            c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING) -> c.pause()
             else -> {
                 if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition(c.currentMediaItemIndex)
                 if (c.playbackState == Player.STATE_IDLE) c.prepare()
@@ -280,7 +267,6 @@ class Lecteur(private val contexte: Context, private val site: String) {
 
     private companion object {
         const val SUIVANTS_MAX = 30
-        const val SAUVEGARDE_MS = 5_000L
     }
 }
 
@@ -288,6 +274,23 @@ class Lecteur(private val contexte: Context, private val site: String) {
 internal data class Reprise(val file: List<TitreLu>, val index: Int, val positionMs: Long)
 
 internal fun fichierDeReprise(contexte: Context) = File(contexte.filesDir, "reprise-lecture.json")
+
+/**
+ * Écrit la file et la position du lecteur, pour reprendre après un arrêt de
+ * l'app ou du téléphone (E10). Le fichier est écrit à côté puis renommé : un
+ * processus tué en pleine écriture laisse l'ancienne sauvegarde intacte, et
+ * non un fichier tronqué qui ferait perdre toute la file.
+ */
+internal fun garderReprise(contexte: Context, joueur: Player) {
+    if (joueur.mediaItemCount == 0) return
+    val reprise = Reprise((0 until joueur.mediaItemCount).map { joueur.getMediaItemAt(it).versTitreLu() }, joueur.currentMediaItemIndex, joueur.currentPosition)
+    runCatching {
+        val cible = fichierDeReprise(contexte)
+        val provisoire = File(cible.parentFile, cible.name + ".tmp")
+        provisoire.writeText(JsonMoziik.encodeToString(Reprise.serializer(), reprise))
+        if (!provisoire.renameTo(cible)) provisoire.delete()
+    }
+}
 
 /**
  * La dernière file sauvegardée, prête à rejouer : par l'app au lancement,

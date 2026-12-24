@@ -244,9 +244,16 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
     LaunchedEffect(session) {
         if (session is EtatSession.Connecte && c.push.actif) c.horsLigne.proposerAutorisation()
     }
-    // Une version plus récente publiée sur le site : proposée une fois, au lancement.
-    var nouvelle by remember { mutableStateOf<com.moziik.app.donnees.compte.VersionDisponible?>(null) }
-    LaunchedEffect(Unit) { nouvelle = c.miseAJour.disponible() }
+    // Une version plus récente publiée sur le site : proposée une fois, au lancement. Gardée à la
+    // rotation, qui recrée l'activité : sinon la fenêtre disparaissait, puis revenait après une
+    // nouvelle vérification, même écartée par « Télécharger ».
+    var nouvelle by rememberSaveable(stateSaver = SAUVEGARDE_VERSION) { mutableStateOf<com.moziik.app.donnees.compte.VersionDisponible?>(null) }
+    var versionVerifiee by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (versionVerifiee) return@LaunchedEffect
+        nouvelle = c.miseAJour.disponible()
+        versionVerifiee = true
+    }
     val contexteCoquille = androidx.compose.ui.platform.LocalContext.current
     nouvelle?.let { v ->
         com.moziik.app.ui.menus.Confirmation(
@@ -444,6 +451,12 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
         )
     }
 }
+
+/** La version proposée, gardée dans l'état sauvegardé de l'activité (rotation). */
+private val SAUVEGARDE_VERSION = androidx.compose.runtime.saveable.Saver<com.moziik.app.donnees.compte.VersionDisponible?, ArrayList<String>>(
+    save = { v -> v?.let { arrayListOf(it.version, it.adresse, it.tailleMo?.toString().orEmpty()) } },
+    restore = { l -> if (l.size < 3) null else com.moziik.app.donnees.compte.VersionDisponible(l[0], l[1], l[2].toDoubleOrNull()) },
+)
 
 @Composable
 private fun BandeauHorsLigne(onMesTitres: () -> Unit) {

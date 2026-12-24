@@ -144,6 +144,45 @@ class Lecteur(private val contexte: Context, private val site: String) {
         }
     }
 
+    /**
+     * « Écouter ensuite » pour un album ou une playlist : tous ses titres, dans
+     * leur ordre, juste après le titre en cours. Sans file en cours, ils sont
+     * simplement lancés.
+     */
+    fun lireEnsuite(titres: List<Titre>, source: String?) = avec { c ->
+        val jouables = titres.filter { it.publie }
+        if (jouables.isEmpty()) return@avec
+        if (c.mediaItemCount == 0) {
+            lire(jouables, 0, source)
+        } else {
+            c.addMediaItems(c.currentMediaItemIndex + 1, jouables.map { it.versElement(site, source) })
+        }
+    }
+
+    /**
+     * Lance une radio dont le premier titre est le titre de départ. S'il joue
+     * déjà (radio demandée depuis le lecteur), il continue sans repartir de
+     * zéro : seule la file autour de lui est remplacée.
+     */
+    fun lireRadio(titres: List<Titre>, source: String) {
+        val jouables = titres.filter { it.publie }
+        val depart = jouables.firstOrNull() ?: return
+        avec { c ->
+            if (c.mediaItemCount > 0 && c.currentMediaItem?.mediaId == depart.id) {
+                val i = c.currentMediaItemIndex
+                if (i + 1 < c.mediaItemCount) c.removeMediaItems(i + 1, c.mediaItemCount)
+                if (i > 0) c.removeMediaItems(0, i)
+                c.addMediaItems(jouables.drop(1).map { it.versElement(site, source) })
+                // Une file finie sur ce titre : la radio le reprend au début plutôt que de rester muette.
+                if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition(c.currentMediaItemIndex)
+                if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                c.play()
+            } else {
+                lire(jouables, 0, source)
+            }
+        }
+    }
+
     /** « Ajouter à la file d'attente » : à la fin de la file. */
     fun ajouterALaFile(titres: List<Titre>, source: String?) = avec { c ->
         val jouables = titres.filter { it.publie }

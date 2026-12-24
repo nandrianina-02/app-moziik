@@ -371,6 +371,23 @@ class Catalogue(
         entrelacerRadio(siens.take(1) + siens.drop(1).shuffled(), proches)
     }
 
+    /**
+     * La radio d'un titre : lui, puis ses titres proches (mélangés pour
+     * qu'elle change d'un lancement à l'autre), complétés par la station du
+     * compte quand le catalogue en offre peu. La suite automatique prend
+     * ensuite le relais, comme pour toute file. Une route absente ou en panne
+     * n'empêche rien : la radio se contente de ce qui répond.
+     */
+    suspend fun radioTitre(titre: Titre): List<Titre> {
+        val proches = appel { api.similaires(titre.id, 30).songs }.getOrDefault(emptyList()).shuffled()
+        val complement = if (proches.size >= TAILLE_RADIO / 2) {
+            emptyList()
+        } else {
+            appel { api.station(heureLocale(), univers(), mode()).songs }.getOrDefault(emptyList()).shuffled()
+        }
+        return composerRadioTitre(titre, proches, complement)
+    }
+
     /** Faux pour un visiteur : il n'a ni albums enregistrés ni artistes suivis. */
     suspend fun albumEnregistre(id: String): Boolean =
         compte() != null && appel { api.albumsEnregistres().albums }.getOrDefault(emptyList()).any { it.id == id }

@@ -242,6 +242,60 @@ private fun LigneMenu(icone: Int, libelle: String, actif: Boolean = false, pulse
     }
 }
 
+/**
+ * Le menu d'un album ou d'une playlist : la collection entière dans la file
+ * d'attente, par le même chemin qu'un titre seul, et le partage quand il a un
+ * sens (une playlist privée ne se partage pas). `unite` : « titre », ou
+ * « épisode » pour un podcast.
+ */
+@Composable
+fun MenuCollection(
+    nom: String,
+    pochette: String?,
+    titres: List<Titre>,
+    onFermer: () -> Unit,
+    unite: String = "titre",
+    onPartager: (() -> Unit)? = null,
+) {
+    val c = conteneur()
+    val p = LocalPalette.current
+    val lecture by c.lecteur.etat.collectAsStateWithLifecycle()
+    val n = titres.count { it.publie }
+    val compte = "$n $unite${if (n > 1) "s" else ""}"
+    Feuille(onFermer) {
+        Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Pochette(pochette, Modifier.size(48.dp), RoundedCornerShape(8.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(nom, style = Texte.corpsFort, color = p.encre.compose, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(compte, style = Texte.secondaire, color = p.encreAttenuee.compose)
+            }
+        }
+        HorizontalDivider(color = p.bordure.compose)
+        if (n > 0) {
+            // Comme pour un titre seul : « Écouter ensuite » n'a de sens que si quelque chose joue.
+            if (lecture.courant != null) {
+                LigneMenu(R.drawable.lucide_list_start, "Écouter ensuite") {
+                    c.lecteur.lireEnsuite(titres, nom)
+                    c.alertes.signaler(AlerteLecture.Message("$compte ${if (n > 1) "seront lus" else "sera lu"} juste après le morceau en cours.", succes = true))
+                    onFermer()
+                }
+            }
+            LigneMenu(R.drawable.lucide_list_plus, "Ajouter à la file d'attente") {
+                c.lecteur.ajouterALaFile(titres, nom)
+                c.alertes.signaler(AlerteLecture.Message("$compte ${if (n > 1) "ajoutés" else "ajouté"} à la file d'attente.", succes = true))
+                onFermer()
+            }
+        }
+        onPartager?.let { partage ->
+            LigneMenu(R.drawable.lucide_share_2, "Partager") {
+                partage()
+                onFermer()
+            }
+        }
+    }
+}
+
 /** Le menu d'un titre, dans l'ordre du site (F13), avec l'état J'aime réel relu à l'ouverture. */
 @Composable
 private fun MenuTitre(titre: Titre, menus: Menus) {
@@ -293,6 +347,21 @@ private fun MenuTitre(titre: Titre, menus: Menus) {
                 c.lecteur.ajouterALaFile(listOf(titre), menus.source)
                 c.alertes.signaler(AlerteLecture.Message("Ajouté à la file d'attente.", succes = true))
                 fermer()
+            }
+            if (titre.publie) {
+                LigneMenu(R.drawable.lucide_radio, "Radio de ce titre") {
+                    fermer()
+                    // Préparée dans la portée de l'app : le menu qui l'a demandée est déjà refermé.
+                    c.portee.launch {
+                        val radio = c.catalogue.radioTitre(titre)
+                        if (radio.size > 1) {
+                            c.lecteur.lireRadio(radio, "Radio ${titre.title}")
+                            c.alertes.signaler(AlerteLecture.Message("Radio de « ${titre.title} » lancée.", succes = true))
+                        } else {
+                            c.alertes.signaler(AlerteLecture.Message("Pas encore assez de titres proches pour une radio."))
+                        }
+                    }
+                }
             }
             LigneMenu(R.drawable.lucide_plus, "Ajouter à une playlist") {
                 exiger("Connecte-toi pour créer tes playlists.") {

@@ -134,6 +134,7 @@ fun LecteurPleinEcran(etat: EtatLecteur, tiroir: EtatTiroir) {
     val courant = etat.courant ?: return
     val avancement by rememberAvancement(lecteur, courant.id)
     val nav = navigation()
+    val menus = LocalMenus.current
     val portee = rememberCoroutineScope()
     // Le fond prend la teinte de la pochette, en haut, et rejoint le fond du thème : chaque titre a son ambiance.
     val teinte = rememberTeintePochette(courant.pochette)
@@ -184,7 +185,13 @@ fun LecteurPleinEcran(etat: EtatLecteur, tiroir: EtatTiroir) {
                             Text(it, style = Texte.secondaire.copy(fontSize = 11.sp), color = p.encreAttenuee.compose, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    Spacer(Modifier.width(40.dp))
+                    // Le menu du titre en cours, celui de l'appui long ailleurs : file, playlist, radio de ce titre, partage.
+                    Box(
+                        Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button) { menus.titre(courant.versTitre(), courant.source) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icone(R.drawable.lucide_ellipsis_vertical, description = "Plus d'options", teinte = p.encreAttenuee.compose, taille = 20.dp)
+                    }
                 }
 
                 // La pochette prend la place qui reste : sur un petit écran elle rétrécit, rien ne défile.

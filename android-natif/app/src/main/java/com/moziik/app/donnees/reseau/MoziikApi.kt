@@ -316,6 +316,10 @@ interface MoziikApi {
     @HTTP(method = "DELETE", path = "api/playlists/{id}/songs", hasBody = true)
     suspend fun retirerTitre(@Path("id") id: String, @Body corps: TitreDePlaylist)
 
+    /** La liste complète réordonnée, pas un déplacement : c'est ce que la route attend. */
+    @PUT("api/playlists/{id}/songs")
+    suspend fun reordonnerTitres(@Path("id") id: String, @Body corps: TitresDePlaylist)
+
     /** Les 12 derniers titres écoutés, distincts, de l'univers (F5). */
     @GET("api/me/recent")
     suspend fun recents(@Query("univers") univers: String?): ListeTitres

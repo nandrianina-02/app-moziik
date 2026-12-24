@@ -68,6 +68,29 @@ import kotlinx.coroutines.launch
 import com.moziik.app.ui.horsligne.BoutonTelechargerLot
 import com.moziik.app.ui.social.FeuilleCollaboration
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
+import com.moziik.app.donnees.reseau.ErreurApi
+import com.moziik.app.theme.Mouvement
+import com.moziik.app.ui.menus.MenuCollection
+import kotlinx.coroutines.Job
 
 /**
  * La fiche d'une playlist (F7). Son propriétaire la modifie ici même
@@ -112,7 +135,10 @@ private fun CorpsPlaylist(playlist: PlaylistDetail, onRetour: () -> Unit, onRech
     val portee = rememberCoroutineScope()
     val lecture by c.lecteur.etat.collectAsStateWithLifecycle()
     val session by c.session.etat.collectAsStateWithLifecycle()
-    val titres = playlist.songs
+    // L'ordre affiché : celui du site, puis celui que la personne compose en mode « Réordonner ».
+    // Chaque ligne garde une clé propre, même si un titre figurait deux fois dans la playlist.
+    val places = remember(playlist) { playlist.songs.mapIndexed { i, t -> PlaceTitre("$i-${t.id}", t) }.toMutableStateList() }
+    val titres = places.map { it.titre }
     val proprietaire = playlist.owner?.name
     // La gestion est réservée au propriétaire ; le site le vérifie aussi (403).
     val moi = (session as? EtatSession.Connecte)?.utilisateur?.id
@@ -124,6 +150,7 @@ private fun CorpsPlaylist(playlist: PlaylistDetail, onRetour: () -> Unit, onRech
     var edition by remember { mutableStateOf(false) }
     var suppression by remember { mutableStateOf(false) }
     var ajout by remember { mutableStateOf(false) }
+    var menuOuvert by remember { mutableStateOf(false) }
 
     val changee: () -> Unit = {
         menus.bibliothequeChangee()
@@ -131,6 +158,86 @@ private fun CorpsPlaylist(playlist: PlaylistDetail, onRetour: () -> Unit, onRech
     }
 
     val liste = rememberLazyListState()
+
+    // ---- Réordonner : non nul pendant le mode, l'ordre de départ, rétabli si l'enregistrement échoue.
+    var ordreDeDepart by remember(playlist) { mutableStateOf<List<PlaceTitre>?>(null) }
+    val reordonner = ordreDeDepart != null
+    var enregistrement by remember { mutableStateOf(false) }
+    // La ligne tenue par la poignée, et l'écart entre le doigt et sa place actuelle.
+    var glisse by remember { mutableStateOf<String?>(null) }
+    var decalage by remember { mutableFloatStateOf(0f) }
+    var retourEnPlace by remember { mutableStateOf<Job?>(null) }
+    val hauteurLigne = with(LocalDensity.current) { HAUTEUR_REORDRE.toPx() }
+    // Revenues du mode « Réordonner », les lignes sont recomposées : leur entrée ne doit pas se rejouer.
+    var sansEntree by remember { mutableStateOf(false) }
+    val poignees by animateFloatAsState(if (reordonner) 1f else 0f, tween(Mouvement.BREF), label = "poignees")
+
+    fun deplacer(de: Int, vers: Int) {
+        if (de == vers || de !in places.indices || vers !in places.indices) return
+        // La liste suit d'ordinaire sa première ligne visible par sa clé : déplacée, cette ligne
+        // ferait défiler l'écran sous le doigt. On garde la position par rang.
+        liste.requestScrollToItem(liste.firstVisibleItemIndex, liste.firstVisibleItemScrollOffset)
+        places.add(vers, places.removeAt(de))
+    }
+
+    val annuler: () -> Unit = {
+        ordreDeDepart?.let {
+            places.clear()
+            places.addAll(it)
+        }
+        ordreDeDepart = null
+    }
+
+    // L'envoi vit dans la portée de l'app : quitter la fiche pendant l'enregistrement ne l'interrompt pas.
+    val enregistrer: () -> Unit = enregistrer@{
+        val depart = ordreDeDepart ?: return@enregistrer
+        if (enregistrement) return@enregistrer
+        val ids = places.map { it.titre.id }
+        if (ids == depart.map { it.titre.id }) {
+            ordreDeDepart = null
+            return@enregistrer
+        }
+        enregistrement = true
+        c.portee.launch {
+            runCatching { c.bibliotheque.reordonner(playlist.id, ids) }
+                .onSuccess {
+                    ordreDeDepart = null
+                    c.alertes.signaler(AlerteLecture.Message("Nouvel ordre enregistré.", succes = true))
+                    menus.bibliothequeChangee()
+                }
+                .onFailure { e ->
+                    places.clear()
+                    places.addAll(depart)
+                    ordreDeDepart = null
+                    if ((e as? ErreurApi)?.statut == 409) {
+                        // Un titre ajouté ou retiré par un collaborateur entre-temps : la playlist est relue.
+                        c.alertes.signaler(AlerteLecture.Message("La playlist a changé entre-temps : la voici à jour, tu peux recommencer."))
+                        onRecharger()
+                    } else {
+                        c.alertes.signaler(AlerteLecture.Message(messageErreur(e)))
+                    }
+                }
+            enregistrement = false
+        }
+    }
+
+    // Quitter la fiche en plein réordonnancement n'abandonne pas l'ordre composé : il est enregistré en partant.
+    DisposableEffect(playlist) {
+        onDispose {
+            val depart = ordreDeDepart
+            val ids = places.map { it.titre.id }
+            if (depart != null && !enregistrement && ids != depart.map { it.titre.id }) {
+                c.portee.launch {
+                    runCatching { c.bibliotheque.reordonner(playlist.id, ids) }
+                        .onSuccess {
+                            menus.bibliothequeChangee()
+                            onRecharger()
+                        }
+                        .onFailure { c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
+                }
+            }
+        }
+    }
     LazyColumn(Modifier.fillMaxSize(), state = liste, contentPadding = PaddingValues(bottom = 32.dp)) {
         stickyHeader(key = "retour") { BarreCollante(onRetour, playlist.title, liste) }
         item(key = "entete") {
@@ -158,16 +265,17 @@ private fun CorpsPlaylist(playlist: PlaylistDetail, onRetour: () -> Unit, onRech
                     BoutonFiche(R.drawable.lucide_shuffle, null, onClick = { c.lecteur.lire(titres.shuffled(), 0, playlist.title) }, description = "Lecture aléatoire")
                     BoutonTelechargerLot(titres, "playlist", playlist.title)
                 }
-                // Une playlist privée ne se partage pas : son lien ne s'ouvrirait chez personne.
-                if (playlist.isPublic) {
-                    BoutonFiche(R.drawable.lucide_share_2, null, onClick = { partager(contexte, "playlist/${playlist.id}", playlist.title) }, description = "Partager")
+                // La file d'attente et le partage dans un même menu, comme sur la fiche album.
+                if (titres.isNotEmpty() || playlist.isPublic) {
+                    BoutonFiche(R.drawable.lucide_ellipsis_vertical, null, onClick = { menuOuvert = true }, description = "Plus d'options")
                 }
             }
         }
-        if (aMoi || collaborateur) {
+        // Pendant « Réordonner », les autres modifications attendent : elles rechargeraient la fiche.
+        if ((aMoi || collaborateur) && !reordonner) {
             item(key = "gestion") {
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 12.dp),
+                    Modifier.animateItem().fillMaxWidth().padding(top = 12.dp),
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                 ) {
                     if (peutTitres) BoutonFiche(R.drawable.lucide_list_plus, "Ajouter", onClick = { ajout = true })
@@ -181,7 +289,7 @@ private fun CorpsPlaylist(playlist: PlaylistDetail, onRetour: () -> Unit, onRech
             item(key = "description") {
                 Text(
                     texte, style = Texte.corps, color = p.encreAttenuee.compose, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp),
+                    modifier = Modifier.animateItem().padding(start = 24.dp, end = 24.dp, top = 16.dp),
                 )
             }
         }
@@ -193,9 +301,79 @@ private fun CorpsPlaylist(playlist: PlaylistDetail, onRetour: () -> Unit, onRech
                 )
             }
         } else {
-            item(key = "titres") { SectionFiche("Titres") {} }
+            item(key = "titres") {
+                Column(Modifier.animateItem().fillMaxWidth().padding(top = 28.dp, bottom = 12.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Titres", style = Texte.titreSection, color = p.encre.compose, modifier = Modifier.weight(1f))
+                        if (peutTitres && places.size > 1) {
+                            when {
+                                !reordonner -> ActionTitres("Réordonner", R.drawable.lucide_grip_vertical) {
+                                    sansEntree = true
+                                    ordreDeDepart = places.toList()
+                                }
+                                enregistrement -> Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { Egaliseur(hauteur = 14.dp, libelle = "Enregistrement") }
+                                else -> {
+                                    ActionTitres("Annuler", null, accent = false, onClick = annuler)
+                                    ActionTitres("Terminer", R.drawable.lucide_check, onClick = enregistrer)
+                                }
+                            }
+                        }
+                    }
+                    if (reordonner) {
+                        Text(
+                            "Fais glisser un titre par sa poignée pour le déplacer.",
+                            style = Texte.secondaire, color = p.encreAttenuee.compose,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                        )
+                    }
+                }
+            }
         }
-        itemsIndexed(titres, key = { i, t -> "titre-$i-${t.id}" }) { i, titre ->
+        if (reordonner) {
+            itemsIndexed(places, key = { _, place -> place.cle }) { i, place ->
+                val enGlisse = glisse == place.cle
+                LigneAReordonner(
+                    titre = place.titre,
+                    rang = i,
+                    total = places.size,
+                    enGlisse = enGlisse,
+                    decalage = { decalage },
+                    poignee = { poignees },
+                    // La ligne tenue suit le doigt, pas l'animation de placement : elle ne doit pas flotter.
+                    modifier = (if (enGlisse) Modifier else Modifier.animateItem()).padding(horizontal = 12.dp),
+                    onDebut = {
+                        retourEnPlace?.cancel()
+                        glisse = place.cle
+                        decalage = 0f
+                    },
+                    onGlisser = { dy ->
+                        decalage += dy
+                        var rang = places.indexOfFirst { it.cle == place.cle }
+                        while (decalage > hauteurLigne / 2 && rang in 0 until places.lastIndex) {
+                            deplacer(rang, rang + 1)
+                            rang++
+                            decalage -= hauteurLigne
+                        }
+                        while (decalage < -hauteurLigne / 2 && rang > 0) {
+                            deplacer(rang, rang - 1)
+                            rang--
+                            decalage += hauteurLigne
+                        }
+                    },
+                    onFin = {
+                        // La ligne lâchée rejoint sa place en glissant, sans saut.
+                        retourEnPlace = portee.launch {
+                            animate(decalage, 0f, animationSpec = tween(Mouvement.BREF)) { v, _ -> decalage = v }
+                            glisse = null
+                        }
+                    },
+                    onMonter = { deplacer(i, i - 1) },
+                    onDescendre = { deplacer(i, i + 1) },
+                )
+            }
+        }
+        if (!reordonner) itemsIndexed(places, key = { _, place -> place.cle }) { i, place ->
+            val titre = place.titre
             val extras = if (peutTitres) {
                 listOf(
                     ActionMenu("Retirer de la playlist", R.drawable.lucide_trash_2) {
@@ -215,12 +393,22 @@ private fun CorpsPlaylist(playlist: PlaylistDetail, onRetour: () -> Unit, onRech
             LigneTitre(
                 titre, i + 1, titre.id == lecture.courant?.id, lecture.enLecture,
                 onClick = { c.lecteur.lire(titres, i, playlist.title) },
-                modifier = Modifier.animateItem().padding(horizontal = 12.dp).entree(i),
+                modifier = Modifier.animateItem().padding(horizontal = 12.dp).then(if (sansEntree) Modifier else Modifier.entree(i)),
                 onAppuiLong = { menus.titre(titre, playlist.title, extras) },
             )
         }
     }
 
+    if (menuOuvert) {
+        MenuCollection(
+            nom = playlist.title,
+            pochette = playlist.coverUrl ?: titres.firstOrNull()?.coverUrl,
+            titres = titres,
+            onFermer = { menuOuvert = false },
+            // Une playlist privée ne se partage pas : son lien ne s'ouvrirait chez personne.
+            onPartager = if (playlist.isPublic) ({ partager(contexte, "playlist/${playlist.id}", playlist.title) }) else null,
+        )
+    }
     if (edition) {
         DialoguePlaylist(
             entete = "Modifier la playlist",
@@ -276,6 +464,105 @@ private fun CorpsPlaylist(playlist: PlaylistDetail, onRetour: () -> Unit, onRech
             ajout = false
             changee()
         })
+    }
+}
+
+/** Une ligne de la playlist : sa clé reste la même quand elle change de place. */
+private data class PlaceTitre(val cle: String, val titre: Titre)
+
+/** La hauteur d'une ligne de titre : le pas d'un déplacement à la poignée. */
+private val HAUTEUR_REORDRE = 56.dp
+
+/** Une action du bandeau « Titres » : un lien d'accent, ou atténué pour « Annuler ». */
+@Composable
+private fun ActionTitres(libelle: String, icone: Int?, accent: Boolean = true, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val couleur = if (accent) p.accent.compose else p.encreAttenuee.compose
+    Row(
+        Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icone != null) {
+            Icone(icone, description = null, teinte = couleur, taille = 16.dp)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(libelle, style = Texte.secondaire.copy(fontWeight = FontWeight.Medium), color = couleur)
+    }
+}
+
+/**
+ * Une ligne en mode « Réordonner » : la poignée la déplace au doigt, et les
+ * lecteurs d'écran ont « Monter » et « Descendre ». `decalage` et `poignee`
+ * sont lus au dessin : le suivi du doigt ne recompose pas la ligne.
+ */
+@Composable
+private fun LigneAReordonner(
+    titre: Titre,
+    rang: Int,
+    total: Int,
+    enGlisse: Boolean,
+    decalage: () -> Float,
+    poignee: () -> Float,
+    modifier: Modifier,
+    onDebut: () -> Unit,
+    onGlisser: (Float) -> Unit,
+    onFin: () -> Unit,
+    onMonter: () -> Unit,
+    onDescendre: () -> Unit,
+) {
+    val p = LocalPalette.current
+    // Le geste est posé une fois pour toutes : il doit appeler les actions du moment, pas celles de sa création.
+    val auDebut by rememberUpdatedState(onDebut)
+    val auGlisser by rememberUpdatedState(onGlisser)
+    val aLaFin by rememberUpdatedState(onFin)
+    Row(
+        modifier
+            .zIndex(if (enGlisse) 1f else 0f)
+            .graphicsLayer { translationY = if (enGlisse) decalage() else 0f }
+            .fillMaxWidth()
+            .height(HAUTEUR_REORDRE)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (enGlisse) p.surface.compose else p.base.compose)
+            .semantics(mergeDescendants = true) {
+                customActions = buildList {
+                    if (rang > 0) add(CustomAccessibilityAction("Monter") { onMonter(); true })
+                    if (rang < total - 1) add(CustomAccessibilityAction("Descendre") { onDescendre(); true })
+                }
+            }
+            .padding(start = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            (rang + 1).toString().padStart(2, '0'),
+            style = Texte.secondaire.copy(fontFeatureSettings = "tnum"),
+            color = p.encreAttenuee.compose,
+            modifier = Modifier.width(26.dp),
+        )
+        Pochette(titre.coverUrl, Modifier.size(44.dp), RoundedCornerShape(8.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(titre.title, style = Texte.corps.copy(fontWeight = FontWeight.Medium), color = p.encre.compose, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            NomArtiste(titre.artist?.stageName, titre.artist?.verified == true)
+        }
+        Box(
+            Modifier
+                .size(48.dp)
+                .graphicsLayer { alpha = poignee() }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { auDebut() },
+                        onDragEnd = { aLaFin() },
+                        onDragCancel = { aLaFin() },
+                        onDrag = { change, ecart ->
+                            change.consume()
+                            auGlisser(ecart.y)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icone(R.drawable.lucide_grip_vertical, description = null, teinte = if (enGlisse) p.accent.compose else p.encreAttenuee.compose, taille = 20.dp)
+        }
     }
 }
 

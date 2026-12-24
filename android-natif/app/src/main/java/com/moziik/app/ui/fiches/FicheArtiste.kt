@@ -128,7 +128,7 @@ private fun CorpsArtiste(donnees: DonneesArtiste, onRetour: () -> Unit) {
                     actif = suivi,
                     chargement = bascule,
                     // L'état lu au chargement ne change que par ce bouton : il pulse quand on s'abonne.
-                    pulsation = suivi,
+                    pulser = suivi,
                     onClick = {
                         if (session !is EtatSession.Connecte) {
                             c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour suivre un artiste."))

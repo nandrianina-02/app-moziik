@@ -298,7 +298,7 @@ fun BoutonFiche(
      * Vrai quand la personne vient de faire passer le bouton à l'état actif (aimé, abonné,
      * ajouté) : l'icône grossit brièvement. Jamais vrai pour un état lu au chargement.
      */
-    pulsation: Boolean = false,
+    pulser: Boolean = false,
 ) {
     val p = LocalPalette.current
     val forme = RoundedCornerShape(12.dp)
@@ -320,7 +320,7 @@ fun BoutonFiche(
     ) {
         // La pulsation est posée sur une boîte qui reste en place : l'icône, elle, est remplacée par
         // l'égaliseur pendant l'envoi, et revenue avec l'état déjà vrai elle ne pulserait pas.
-        Box(Modifier.pulsation(pulsation), contentAlignment = Alignment.Center) {
+        Box(Modifier.pulsation(pulser), contentAlignment = Alignment.Center) {
             if (chargement) {
                 Egaliseur(hauteur = 14.dp, libelle = "Chargement", couleur = encre)
             } else {

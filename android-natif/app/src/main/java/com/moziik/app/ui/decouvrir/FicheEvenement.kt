@@ -178,7 +178,7 @@ private fun CorpsEvenement(donnees: DonneesEvenement, onRetour: () -> Unit) {
                         if (interesse) "Intéressé" else "Ça m'intéresse",
                         actif = interesse,
                         chargement = bascule,
-                        pulsation = interesse,
+                        pulser = interesse,
                         onClick = {
                             if (session !is EtatSession.Connecte) {
                                 c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour marquer ton intérêt."))

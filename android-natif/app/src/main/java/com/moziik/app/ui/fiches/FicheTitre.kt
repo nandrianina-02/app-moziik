@@ -132,7 +132,7 @@ private fun CorpsTitre(donnees: DonneesTitre, onRetour: () -> Unit) {
                     if (aime) R.drawable.lucide_heart_plein else R.drawable.lucide_heart,
                     if (aime) "Aimé" else "J'aime",
                     actif = aime,
-                    pulsation = aime && aimeParLaPersonne,
+                    pulser = aime && aimeParLaPersonne,
                     onClick = {
                         if (!connecte) {
                             c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour aimer un son."))

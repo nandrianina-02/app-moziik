@@ -116,7 +116,7 @@ private fun CorpsAlbum(donnees: DonneesAlbum, onRetour: () -> Unit) {
                     if (enregistre) "Ajouté" else "Ajouter",
                     actif = enregistre,
                     chargement = bascule,
-                    pulsation = enregistre,
+                    pulser = enregistre,
                     onClick = {
                         if (session !is EtatSession.Connecte) {
                             c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour enregistrer un album."))

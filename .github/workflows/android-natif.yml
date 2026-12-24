@@ -6,6 +6,10 @@ name: App Android native
 
 on:
   push:
+    branches: ["**"]
+    # Une étiquette vX.Y.Z publie la version signée (les filtres de chemins ne
+    # s'appliquent pas aux étiquettes). Le message de l'étiquette sert de notes.
+    tags: ["v*"]
     paths:
       - "android-natif/**"
       - ".github/workflows/android-natif.yml"
@@ -63,10 +67,10 @@ jobs:
 
   # Version publiée (com.moziik.app), signée avec la clé de l'app actuelle pour
   # s'installer comme une mise à jour. Seulement à la demande (onglet Actions,
-  # « Run workflow ») : la clé arrive par les secrets du dépôt, que seul son
+  # « Run workflow », ou étiquette vX.Y.Z poussée) : la clé arrive par les secrets du dépôt, que seul son
   # propriétaire renseigne, et n'existe en clair que le temps de la tâche.
   version-publiee:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     # Écrire dans les publications du dépôt (lien de téléchargement permanent).
     permissions:
@@ -146,7 +150,15 @@ jobs:
           VERSION=$(sed -nE 's/^\s*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -1)
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           cp "$APK" "$RUNNER_TEMP/moziik.apk"
-          git log -1 --format=%B | grep -v "^Co-Authored-By" > "$RUNNER_TEMP/notes.md"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            # L'étiquette doit nommer la version construite : sinon la publication mentirait.
+            if [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then echo "Étiquette $GITHUB_REF_NAME, version $VERSION." >&2; exit 1; fi
+            git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+            git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | grep -v "^Co-Authored-By" > "$RUNNER_TEMP/notes.md"
+          fi
+          if [ ! -s "$RUNNER_TEMP/notes.md" ]; then
+            git log -1 --format=%B | grep -v "^Co-Authored-By" > "$RUNNER_TEMP/notes.md"
+          fi
           if gh release view "v$VERSION" > /dev/null 2>&1; then
             gh release upload "v$VERSION" "$RUNNER_TEMP/moziik.apk" --clobber
           else

@@ -439,7 +439,8 @@ class Catalogue(
     /** « Ma bande son » : la station personnelle, générique pour un visiteur (D14). */
     suspend fun station(): AEcouter {
         val station = appel { api.station(heureLocale(), univers(), mode()) }.getOrThrow()
-        return AEcouter(station.songs, station.presentation?.nom ?: "Ma bande son")
+        // Comme toutes les listes du catalogue : un brouillon n'est jamais proposé à l'écoute.
+        return AEcouter(station.songs.filter { it.publie }, station.presentation?.nom ?: "Ma bande son")
     }
 
     companion object {

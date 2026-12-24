@@ -2,6 +2,8 @@
 
 package com.moziik.app.ui.fiches
 
+import androidx.compose.ui.platform.LocalContext
+import com.moziik.app.ui.partager
 import com.moziik.app.ui.composants.entree
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -76,6 +78,7 @@ private fun CorpsAlbum(donnees: DonneesAlbum, onRetour: () -> Unit) {
     val p = LocalPalette.current
     val nav = navigation()
     val menus = LocalMenus.current
+    val contexte = LocalContext.current
     val portee = rememberCoroutineScope()
     val lecture by c.lecteur.etat.collectAsStateWithLifecycle()
     val session by c.session.etat.collectAsStateWithLifecycle()

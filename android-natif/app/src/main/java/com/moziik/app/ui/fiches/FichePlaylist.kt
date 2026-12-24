@@ -2,6 +2,8 @@
 
 package com.moziik.app.ui.fiches
 
+import androidx.compose.ui.platform.LocalContext
+import com.moziik.app.ui.partager
 import com.moziik.app.ui.composants.entree
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -130,6 +132,7 @@ private fun CorpsPlaylist(playlist: PlaylistDetail, onRetour: () -> Unit, onRech
     val c = conteneur()
     val p = LocalPalette.current
     val menus = LocalMenus.current
+    val contexte = LocalContext.current
     val portee = rememberCoroutineScope()
     val lecture by c.lecteur.etat.collectAsStateWithLifecycle()
     val session by c.session.etat.collectAsStateWithLifecycle()

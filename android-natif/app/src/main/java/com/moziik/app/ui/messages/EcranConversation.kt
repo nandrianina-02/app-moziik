@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -38,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,8 +89,8 @@ import com.moziik.app.theme.Texte
 import com.moziik.app.theme.compose
 import com.moziik.app.ui.composants.Avatar
 import com.moziik.app.ui.composants.Egaliseur
+import com.moziik.app.ui.composants.BoutonPrincipal
 import com.moziik.app.ui.composants.Icone
-import com.moziik.app.ui.composants.MessageErreur
 import com.moziik.app.ui.composants.Pochette
 import com.moziik.app.ui.composants.heure
 import com.moziik.app.ui.composants.instantIso
@@ -185,6 +187,8 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
     var chargementAnciens by remember { mutableStateOf(false) }
     var erreur by remember { mutableStateOf<String?>(null) }
     var pret by rememberMemoire("pret") { false }
+    // « Réessayer » après un premier chargement manqué : relance l'effet de chargement.
+    var essai by remember { mutableIntStateOf(0) }
 
     var texte by rememberSaveable { mutableStateOf("") }
     var reponseA by remember { mutableStateOf<MessageFil?>(null) }
@@ -223,7 +227,7 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
     }
 
     // Premier chargement, puis rafraîchissement tant que le fil est à l'écran.
-    LaunchedEffect(id) {
+    LaunchedEffect(id, essai) {
         // Déjà chargé (retour d'une fiche) : le rafraîchissement ci-dessous rattrape ce qui manque,
         // sans remplacer le fil par sa dernière page.
         if (pret) return@LaunchedEffect
@@ -374,7 +378,20 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
         HorizontalDivider(color = p.bordure.compose)
         Box(Modifier.weight(1f)) {
             when {
-                erreur != null && !pret -> MessageErreur(erreur, Modifier.padding(16.dp))
+                erreur != null && !pret -> Column(
+                    Modifier.fillMaxSize().padding(32.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Icone(R.drawable.lucide_circle_alert, description = null, teinte = p.encreAttenuee.compose, taille = 32.dp)
+                    Spacer(Modifier.height(12.dp))
+                    Text(erreur.orEmpty(), style = Texte.corps, color = p.encreAttenuee.compose, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(20.dp))
+                    BoutonPrincipal("Réessayer", {
+                        erreur = null
+                        essai++
+                    }, Modifier.width(180.dp))
+                }
                 !pret -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LogoMoziik(hauteur = 30.dp, boucle = true) }
                 messages.isEmpty() && !envoi -> Text(
                     if (assistant) "Demande-lui un titre, une ambiance, un artiste à découvrir : il cherche dans le catalogue de Moziik." else "Aucun message. Écris le premier.",

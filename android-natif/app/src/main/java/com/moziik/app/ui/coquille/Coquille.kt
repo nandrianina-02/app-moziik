@@ -225,6 +225,7 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
                 aller(Destination.RECHERCHE)
             },
             onAvantNavigation = tiroir::fermer,
+            onMessages = { aller(Destination.MESSAGES) },
         )
     }
 

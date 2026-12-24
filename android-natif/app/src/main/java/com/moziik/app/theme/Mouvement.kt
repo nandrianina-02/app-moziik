@@ -24,6 +24,10 @@ object Mouvement {
     const val APPUI = 140
     const val TIROIR = 300
     const val VOILE = 250
+    /** Sortie d'un petit élément (pastille) : plus brève que son entrée, elle ne retient pas l'attention. */
+    const val BREF = 150
+    /** Geste d'une icône d'onglet touché ; 400 ms au plus, borne haute des transitions. */
+    const val GESTE = 300
     /** Cycle de l'égaliseur, seule animation en boucle avec les squelettes. */
     const val EGALISEUR = 900
 }

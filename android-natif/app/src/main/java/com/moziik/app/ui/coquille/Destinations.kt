@@ -10,4 +10,12 @@ enum class Destination(val route: String, val libelle: String, @DrawableRes val 
     MA_ZONE("bibliotheque", "Ma zone", R.drawable.lucide_library),
     MESSAGES("messages", "Messages", R.drawable.lucide_messages_square),
     COMPTE("compte", "Compte", R.drawable.lucide_user),
+    ;
+
+    /**
+     * La page de départ de l'onglet, où ramène un onglet déjà actif qu'on
+     * retouche. Compte est un graphe imbriqué : sa page de départ n'est pas
+     * le graphe lui-même.
+     */
+    val racine: String get() = if (this == COMPTE) RACINE_COMPTE else route
 }

@@ -26,7 +26,8 @@ import com.moziik.app.ui.compte.EcranProfil
 import com.moziik.app.ui.compte.EcranSecurite
 import com.moziik.app.ui.conteneur
 
-private const val RACINE = "compte/racine"
+/** La page de départ de l'onglet Compte : connexion ou Mon compte. */
+internal const val RACINE_COMPTE = "compte/racine"
 /** Ouverte aussi depuis le mur des visiteurs du lecteur. */
 internal const val INSCRIPTION = "compte/inscription"
 private const val MOT_DE_PASSE = "compte/mot-de-passe-oublie"
@@ -37,8 +38,8 @@ private const val MOT_DE_PASSE = "compte/mot-de-passe-oublie"
  * l'onglet reste allumé dans la barre du bas.
  */
 fun NavGraphBuilder.grapheCompte(navigation: NavController) {
-    navigation(startDestination = RACINE, route = Destination.COMPTE.route) {
-        composable(RACINE) {
+    navigation(startDestination = RACINE_COMPTE, route = Destination.COMPTE.route) {
+        composable(RACINE_COMPTE) {
             val etat by conteneur().session.etat.collectAsStateWithLifecycle()
             Crossfade(etat is EtatSession.Connecte, animationSpec = tween(250), label = "compte") { connecte ->
                 if (connecte) {
@@ -67,11 +68,11 @@ fun NavGraphBuilder.grapheCompte(navigation: NavController) {
         }
         composable(INSCRIPTION) {
             RetourSiConnecte(navigation)
-            EcranInscription(onConnexion = { navigation.popBackStack(RACINE, inclusive = false) })
+            EcranInscription(onConnexion = { navigation.popBackStack(RACINE_COMPTE, inclusive = false) })
         }
         composable(MOT_DE_PASSE) {
             RetourSiConnecte(navigation)
-            EcranMotDePasseOublie(onRetour = { navigation.popBackStack(RACINE, inclusive = false) })
+            EcranMotDePasseOublie(onRetour = { navigation.popBackStack(RACINE_COMPTE, inclusive = false) })
         }
     }
 }
@@ -81,6 +82,6 @@ fun NavGraphBuilder.grapheCompte(navigation: NavController) {
 private fun RetourSiConnecte(navigation: NavController) {
     val etat by conteneur().session.etat.collectAsStateWithLifecycle()
     LaunchedEffect(etat) {
-        if (etat is EtatSession.Connecte) navigation.popBackStack(RACINE, inclusive = false)
+        if (etat is EtatSession.Connecte) navigation.popBackStack(RACINE_COMPTE, inclusive = false)
     }
 }

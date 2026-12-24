@@ -12,6 +12,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -182,11 +186,19 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
 
     val aller: (Destination) -> Unit = { d ->
         tiroir.fermer()
-        navigation.navigate(d.route) {
-            // Comme une barre d'onglets : une seule pile, l'état de chaque onglet est gardé.
-            popUpTo(navigation.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
+        // L'onglet déjà allumé, retouché : retour à sa page de départ, comme toute barre
+        // d'onglets. Le chemin ordinaire n'y menait pas : restoreState rendait aussitôt la
+        // pile qu'on venait de quitter, et le toucher restait sans effet sur une fiche.
+        val retouche = d == onglet && runCatching { navigation.getBackStackEntry(d.racine) }.isSuccess
+        if (retouche) {
+            navigation.popBackStack(d.racine, inclusive = false)
+        } else {
+            navigation.navigate(d.route) {
+                // Comme une barre d'onglets : une seule pile, l'état de chaque onglet est gardé.
+                popUpTo(navigation.graph.findStartDestination().id) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
         }
     }
 
@@ -478,12 +490,18 @@ private fun EnTete(sombre: Boolean, onBasculerMode: () -> Unit, notifications: I
                 contentAlignment = Alignment.Center,
             ) {
                 Icone(R.drawable.lucide_bell, description = null, teinte = p.encre.compose, taille = 19.dp)
-                if (notifications > 0) {
-                    // Un point, pas un nombre : la cloche dit « il y a du nouveau », la page dit combien.
+                // Un point, pas un nombre : la cloche dit « il y a du nouveau », la page dit combien.
+                // Il apparaît en grossissant quand une notification arrive, comme la pastille des
+                // messages ; déjà là à l'ouverture, il s'affiche sans bouger. Nom complet : dans
+                // l'en-tête (une Row), l'appel nu viserait la variante réservée à RowScope.
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = notifications > 0,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 7.dp, end = 7.dp),
+                    enter = scaleIn(tween(Mouvement.VOILE, easing = Mouvement.sortieDouce)) + fadeIn(tween(Mouvement.VOILE)),
+                    exit = scaleOut(tween(Mouvement.BREF, easing = FastOutLinearInEasing)) + fadeOut(tween(Mouvement.BREF)),
+                ) {
                     Box(
                         Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 7.dp, end = 7.dp)
                             .size(9.dp)
                             .clip(CircleShape)
                             .background(p.base.compose)
@@ -546,18 +564,27 @@ private fun BarreLaterale(onglet: Destination, nonLus: Int, onChoisir: (Destinat
             val active = d == onglet
             val couleur by animateColorAsState(if (active) p.accent.compose else p.encreAttenuee.compose, tween(Mouvement.VOILE), label = "couleur")
             val pastille by animateColorAsState(if (active) p.accent.compose.copy(alpha = 0.14f) else p.accent.compose.copy(alpha = 0f), tween(Mouvement.VOILE), label = "pastille")
+            // Chaque toucher de l'onglet joue son geste (IconeOnglet).
+            var touchers by remember { mutableIntStateOf(0) }
             Column(
                 Modifier
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Tab) { onChoisir(d) }
+                    .clickable(role = Role.Tab) {
+                        touchers++
+                        onChoisir(d)
+                    }
                     .semantics { selected = active }
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.size(width = 56.dp, height = 32.dp).clip(CircleShape).background(pastille), contentAlignment = Alignment.Center) {
-                    Icone(dessin = d.icone, description = null, teinte = couleur, taille = 22.dp)
-                    if (d == Destination.MESSAGES && nonLus > 0) {
-                        Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 12.dp).size(8.dp).clip(CircleShape).background(p.accent.compose))
+                // Le fond sans découpe : la pastille du compteur déborde du repère sans être rognée.
+                Box(Modifier.size(width = 56.dp, height = 32.dp).background(pastille, CircleShape), contentAlignment = Alignment.Center) {
+                    // Le même compteur que la barre du bas : un nombre, plus un simple point.
+                    Box {
+                        IconeOnglet(d, touchers, couleur)
+                        if (d == Destination.MESSAGES) {
+                            PastilleCompteur(nonLus, ::descriptionNonLus, Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp))
+                        }
                     }
                 }
                 Spacer(Modifier.height(4.dp))
@@ -617,6 +644,8 @@ private fun BarreDuBas(onglet: Destination, nonLus: Int, onChoisir: (Destination
                 val active = d == onglet
                 val couleur by animateColorAsState(if (active) p.accent.compose else p.encreAttenuee.compose, tween(Mouvement.VOILE), label = "couleur")
                 val montee by animateDpAsState(if (active) (-1).dp else 1.dp, tween(Mouvement.VOILE, easing = Mouvement.sortieDouce), label = "montee")
+                // Chaque toucher de l'onglet joue son geste (IconeOnglet), même sur l'onglet déjà actif.
+                var touchers by remember { mutableIntStateOf(0) }
                 Column(
                     Modifier
                         .weight(1f)
@@ -625,26 +654,18 @@ private fun BarreDuBas(onglet: Destination, nonLus: Int, onChoisir: (Destination
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             role = Role.Tab,
-                        ) { onChoisir(d) }
+                        ) {
+                            touchers++
+                            onChoisir(d)
+                        }
                         .semantics { selected = active },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Box(Modifier.offset(y = montee)) {
-                        Icone(dessin = d.icone, description = null, teinte = couleur, taille = 22.dp)
-                        if (d == Destination.MESSAGES && nonLus > 0) {
-                            Text(
-                                if (nonLus > 99) "99+" else "$nonLus",
-                                style = Texte.pastille,
-                                color = p.base.compose,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 10.dp, y = (-4).dp)
-                                    .clip(CircleShape)
-                                    .background(p.accent.compose)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp)
-                                    .semantics { contentDescription = "$nonLus message${if (nonLus > 1) "s" else ""} non lu${if (nonLus > 1) "s" else ""}" },
-                            )
+                        IconeOnglet(d, touchers, couleur)
+                        if (d == Destination.MESSAGES) {
+                            PastilleCompteur(nonLus, ::descriptionNonLus, Modifier.align(Alignment.TopEnd).offset(x = 10.dp, y = (-4).dp))
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -661,3 +682,6 @@ private fun BarreDuBas(onglet: Destination, nonLus: Int, onChoisir: (Destination
         }
     }
 }
+
+/** Ce que lit un lecteur d'écran pour la pastille des messages. */
+private fun descriptionNonLus(n: Int) = "$n message${if (n > 1) "s" else ""} non lu${if (n > 1) "s" else ""}"

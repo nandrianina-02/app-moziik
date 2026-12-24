@@ -69,6 +69,39 @@ class TelechargementsTest {
     }
 
     @Test
+    fun un_retrait_differe_s_annule_ou_part_a_la_confirmation() {
+        val rep = File(dossier.root, "telechargements").apply { mkdirs() }
+        val index = listOf(TitreTelecharge("a", "A"), TitreTelecharge("b", "B"), TitreTelecharge("c", "C"))
+        index.forEach { File(rep, "${it.id}.mp3").writeText("x") }
+        File(rep, "index-u1.json").writeText(JsonMoziik.encodeToString(ListSerializer(TitreTelecharge.serializer()), index))
+        val t = stockage()
+
+        // Retiré de la liste tout de suite, le fichier reste pendant l'attente.
+        assertTrue(t.retirerEnDiffere("b"))
+        assertEquals(listOf("a", "c"), t.titres.value.map { it.id })
+        assertTrue(File(rep, "b.mp3").exists())
+        // L'app arrêtée pendant l'attente : le titre est retrouvé au lancement suivant.
+        assertEquals(listOf("a", "b", "c"), stockage().titres.value.map { it.id })
+        // Une écriture de l'index pendant l'attente ne le perd pas.
+        t.marquerEcoute("a")
+        assertEquals(listOf("a", "b", "c"), stockage().titres.value.map { it.id })
+
+        // Annulé : il revient à sa place.
+        t.annulerRetrait("b")
+        assertEquals(listOf("a", "b", "c"), t.titres.value.map { it.id })
+
+        // Confirmé : le fichier part, et l'index du disque suit.
+        assertTrue(t.retirerEnDiffere("b"))
+        t.confirmerRetrait("b")
+        assertFalse(File(rep, "b.mp3").exists())
+        assertEquals(listOf("a", "c"), stockage().titres.value.map { it.id })
+        // Une annulation arrivée trop tard ne fait rien.
+        t.annulerRetrait("b")
+        assertEquals(listOf("a", "c"), t.titres.value.map { it.id })
+        assertFalse(t.retirerEnDiffere("b"))
+    }
+
+    @Test
     fun suit_la_redirection_et_garde_le_fichier() = runTest {
         serveur.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "${site}fichier.mp3"))
         serveur.enqueue(MockResponse().setBody("AUDIO"))

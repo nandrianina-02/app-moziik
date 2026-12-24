@@ -17,7 +17,9 @@ import com.moziik.app.lecteur.AlerteLecture
 import com.moziik.app.lecteur.AlertesLecture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -92,6 +94,15 @@ class HorsLigne(
      * alors, jamais au lancement (6.5).
      */
     val demandeAutorisation: StateFlow<Boolean> = _demandeAutorisation.asStateFlow()
+
+    private val _retraits = MutableSharedFlow<RetraitTelechargement>(extraBufferCapacity = 8)
+
+    /**
+     * Les titres que la personne vient de retirer de ses téléchargements : la
+     * coquille propose de les rendre (« Annuler »), puis confirme le retrait
+     * quand la barre se referme (Telechargements.retirerEnDiffere).
+     */
+    val retraits: SharedFlow<RetraitTelechargement> = _retraits
 
     /** Demander l'autorisation de notifier si elle n'a jamais été demandée (notifications push). */
     fun proposerAutorisation() {
@@ -220,8 +231,12 @@ class HorsLigne(
     /** Un titre ; déjà téléchargé, il est retiré (6.2). Null si la demande est acceptée. */
     suspend fun basculer(titre: Titre): Refus? {
         if (telechargements.estTelecharge(titre.id)) {
-            telechargements.supprimer(titre.id)
-            alertes.signaler(AlerteLecture.Message("« ${titre.title} » est retiré de tes téléchargements.", succes = true))
+            if (!telechargements.retirerEnDiffere(titre.id)) return null
+            // Personne pour proposer l'annulation (coquille absente) : le retrait part aussitôt.
+            if (_retraits.subscriptionCount.value == 0 || !_retraits.tryEmit(RetraitTelechargement(titre.id, titre.title))) {
+                telechargements.confirmerRetrait(titre.id)
+                alertes.signaler(AlerteLecture.Message("« ${titre.title} » est retiré de tes téléchargements.", succes = true))
+            }
             return null
         }
         if (titre.id in _attente.value) {
@@ -423,3 +438,6 @@ private const val ESPACE_MINIMUM = 500L * 1024 * 1024
 const val SOURCE_MIX = "auto-mix"
 private const val MIX_TAILLE = 30
 private const val SEMAINE_MS = 7 * 86_400_000L
+
+/** Un retrait de téléchargement encore annulable (HorsLigne.retraits). */
+data class RetraitTelechargement(val id: String, val titre: String)

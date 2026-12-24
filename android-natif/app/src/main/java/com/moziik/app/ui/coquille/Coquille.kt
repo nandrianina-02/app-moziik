@@ -37,6 +37,11 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -133,6 +138,7 @@ import com.moziik.app.ui.compte.PARAMETRES_REVEIL
 import com.moziik.app.ui.compte.EcranReveil
 import com.moziik.app.ui.decouvrir.EcranBlindTest
 import androidx.compose.ui.platform.LocalConfiguration
+import kotlinx.coroutines.launch
 
 /**
  * La coquille commune à tous les écrans, comme celle du site sur mobile :
@@ -233,6 +239,30 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
     }
 
     val menus = remember { Menus() }
+
+    // Un téléchargement retiré, d'où que ce soit (fiche, menu, Ma zone) : une barre propose de
+    // l'annuler, et ses fichiers ne partent que quand elle se referme d'elle-même (durée courte).
+    val barreRetraits = remember { SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        c.horsLigne.retraits.collect { retrait ->
+            launch {
+                // Une seule barre à la fois : la précédente se referme et son retrait part.
+                barreRetraits.currentSnackbarData?.dismiss()
+                var annule = false
+                try {
+                    annule = barreRetraits.showSnackbar(
+                        "« ${retrait.titre} » retiré de tes téléchargements.",
+                        actionLabel = "Annuler",
+                        duration = SnackbarDuration.Short,
+                    ) == SnackbarResult.ActionPerformed
+                } finally {
+                    // Coquille quittée pendant la barre (rotation, app fermée) : le retrait part quand même.
+                    if (annule) c.horsLigne.telechargements.annulerRetrait(retrait.id)
+                    else c.horsLigne.telechargements.confirmerRetrait(retrait.id)
+                }
+            }
+        }
+    }
 
     // L'autorisation de notifier (Android 13), demandée au premier téléchargement seulement.
     val demande = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -389,6 +419,15 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
                 composable(PARAMETRES_REVEIL) { EcranReveil(retour) }
             }
             BandeauMessage((alerte as? AlerteLecture.Message)?.texte, onFini = c.alertes::oublier, succes = (alerte as? AlerteLecture.Message)?.succes == true)
+            SnackbarHost(barreRetraits, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { donnees ->
+                Snackbar(
+                    donnees,
+                    shape = RoundedCornerShape(p.rayon.dp),
+                    containerColor = p.encre.compose,
+                    contentColor = p.base.compose,
+                    actionColor = p.base.compose,
+                )
+            }
             AnimatedVisibility(
                 visible = lecture.courant != null && !pleinePage && !clavier,
                 enter = fadeIn(tween(Mouvement.VOILE)) + expandVertically(tween(Mouvement.VOILE, easing = Mouvement.sortieDouce)),

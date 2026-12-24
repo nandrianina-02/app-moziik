@@ -183,6 +183,8 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
     }
     // Terme transmis à l'onglet Recherche par un lien de l'accueil (« /recherche?q=… »).
     var termeDemande by rememberSaveable { mutableStateOf<String?>(null) }
+    // L'onglet retouché sur sa page de départ : la page remonte sa liste (RetoucheOnglet).
+    val retouches = remember { fluxRetoucheOnglet() }
 
     val aller: (Destination) -> Unit = { d ->
         tiroir.fermer()
@@ -191,7 +193,9 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
         // pile qu'on venait de quitter, et le toucher restait sans effet sur une fiche.
         val retouche = d == onglet && runCatching { navigation.getBackStackEntry(d.racine) }.isSuccess
         if (retouche) {
-            navigation.popBackStack(d.racine, inclusive = false)
+            // Déjà sur la page de départ : c'est sa liste qui remonte en haut.
+            if (navigation.currentBackStackEntry?.destination?.route == d.racine) retouches.tryEmit(d)
+            else navigation.popBackStack(d.racine, inclusive = false)
         } else {
             navigation.navigate(d.route) {
                 // Comme une barre d'onglets : une seule pile, l'état de chaque onglet est gardé.
@@ -292,7 +296,7 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
         }
     }
 
-    CompositionLocalProvider(LocalNavigation provides navigationFiches, LocalMenus provides menus) {
+    CompositionLocalProvider(LocalNavigation provides navigationFiches, LocalMenus provides menus, LocalRetoucheOnglet provides retouches) {
     // Le cadre : un ton à peine plus marqué que le fond des pages, autour de l'en-tête et de la barre du bas.
     val cadre = lerp(p.base.compose, p.encre.compose, 0.05f)
     // Tablette ou téléphone couché : la navigation passe en barre latérale, le contenu garde toute la hauteur.

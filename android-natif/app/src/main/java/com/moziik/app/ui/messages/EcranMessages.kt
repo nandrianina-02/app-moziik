@@ -18,6 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.moziik.app.ui.coquille.Destination
+import com.moziik.app.ui.coquille.RetoucheOnglet
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -104,6 +107,8 @@ fun EcranMessages(onConnexion: () -> Unit, onOuvrir: (String) -> Unit) {
     var groupe by rememberSaveable { mutableStateOf(false) }
     val cycle = LocalLifecycleOwner.current
     val avecAssistant = com.moziik.app.ui.menus.fonctionIA("assistant")
+    val etatListe = rememberLazyListState()
+    RetoucheOnglet(Destination.MESSAGES) { etatListe.animateScrollToItem(0) }
 
     LaunchedEffect(session) {
         cycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -148,7 +153,7 @@ fun EcranMessages(onConnexion: () -> Unit, onOuvrir: (String) -> Unit) {
                 Spacer(Modifier.height(20.dp))
                 BoutonPrincipal("Écrire à quelqu'un", { nouvelle = true }, Modifier.width(220.dp))
             }
-            liste != null -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            liste != null -> LazyColumn(Modifier.fillMaxSize(), state = etatListe, contentPadding = PaddingValues(bottom = 24.dp)) {
                 if (avecAssistant) item(key = ASSISTANT) { LigneAssistant { onOuvrir(ASSISTANT) } }
                 // Une conversation qui reçoit un message remonte en tête en glissant, sans saut.
                 itemsIndexed(liste, key = { _, it -> it.id }) { i, conv ->

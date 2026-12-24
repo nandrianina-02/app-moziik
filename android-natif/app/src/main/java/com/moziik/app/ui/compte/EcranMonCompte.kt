@@ -23,6 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import com.moziik.app.ui.coquille.Destination
+import com.moziik.app.ui.coquille.RetoucheOnglet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -96,8 +98,10 @@ private fun FicheCompte(profil: Profil, deconnexionEnCours: Boolean, onDeconnexi
     }
     val p = LocalPalette.current
     val u = profil.user
+    val defilement = rememberScrollState()
+    RetoucheOnglet(Destination.COMPTE) { defilement.animateScrollTo(0) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
+        Modifier.fillMaxSize().verticalScroll(defilement).padding(horizontal = 20.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Avatar(u.name, adresseMedia(u.avatarUrl, BuildConfig.SITE), Modifier.apparition(0))

@@ -78,6 +78,7 @@ import com.moziik.app.donnees.messagerie.Conversation
 import com.moziik.app.donnees.messagerie.LectureMembre
 import com.moziik.app.donnees.messagerie.MessageFil
 import com.moziik.app.donnees.messagerie.Partage
+import com.moziik.app.donnees.messagerie.PartageEnvoye
 import com.moziik.app.donnees.reseau.adresseMedia
 import com.moziik.app.donnees.reseau.messageErreur
 import com.moziik.app.donnees.session.EtatSession
@@ -200,6 +201,9 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
     var echecEnvoi by remember { mutableStateOf(false) }
     // Les photos déjà déposées au stockage : un renvoi après échec ne les envoie pas une seconde fois.
     val deposees = remember { mutableMapOf<Uri, Piece>() }
+    // Le contenu du catalogue joint au message (SelecteurContenu), envoyé en carte avec le texte.
+    var partageJoint by remember { mutableStateOf<Partage?>(null) }
+    var selecteurContenu by remember { mutableStateOf(false) }
     // Instant de la dernière relecture du fil : au retour de l'arrière-plan, on ne réattend pas un cycle entier.
     val derniereLecture = remember { longArrayOf(0L) }
     val contexte = LocalContext.current
@@ -313,8 +317,9 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
         val corps = texte.trim()
         val modifie = enModification
         val aJoindre = if (modifie == null && !assistant) photos.toList() else emptyList()
+        val joint = if (modifie == null && !assistant) partageJoint else null
         // `envoi` est levé avant tout suspens : un double toucher ne part qu'une fois.
-        if ((corps.isNotEmpty() || aJoindre.isNotEmpty()) && !envoi) {
+        if ((corps.isNotEmpty() || aJoindre.isNotEmpty() || joint != null) && !envoi) {
             envoi = true
             echecEnvoi = false
             portee.launch {
@@ -337,11 +342,17 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
                             }
                         }
                         etapeEnvoi = null
-                        val message = if (modifie != null) c.messagerie.modifier(modifie.id, corps) else c.messagerie.envoyer(fil ?: id, corps, repondA = reponseA?.id, pieces = pieces)
+                        val message = if (modifie != null) {
+                            c.messagerie.modifier(modifie.id, corps)
+                        } else {
+                            c.messagerie.envoyer(fil ?: id, corps, partage = joint?.let { PartageEnvoye(it.type, it.refId) }, repondA = reponseA?.id, pieces = pieces)
+                        }
                         if (modifie == null) liste.requestScrollToItem(0)
                         messages = fusionner(messages, listOf(message))
                         photos.removeAll(aJoindre)
                         aJoindre.forEach { deposees.remove(it) }
+                        // Un autre contenu choisi pendant l'envoi reste joint : seul celui parti est retiré.
+                        if (joint != null && partageJoint == joint) partageJoint = null
                     }
                     // Ce qui a été tapé pendant l'envoi n'est pas effacé : seul le texte parti l'est.
                     if (texte.trim() == corps) texte = ""
@@ -438,6 +449,9 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
                 if (photos.size < PIECES_MAX) choixPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }),
             onRetirerPhoto = { photos.remove(it) },
+            partage = if (enModification == null) partageJoint else null,
+            onPartager = if (assistant || enModification != null) null else ({ selecteurContenu = true }),
+            onRetirerPartage = { partageJoint = null },
             indication = if (assistant) "Demande à l'assistant…" else "Écrire un message…",
             actif = !assistant || disponible,
             echec = echecEnvoi,
@@ -448,6 +462,16 @@ fun EcranConversation(id: String, onRetour: () -> Unit) {
                 enModification = null
             },
             onEnvoyer = envoyer,
+        )
+    }
+
+    if (selecteurContenu) {
+        SelecteurContenu(
+            onChoisir = { contenu ->
+                partageJoint = contenu
+                selecteurContenu = false
+            },
+            onFermer = { selecteurContenu = false },
         )
     }
 
@@ -677,7 +701,11 @@ private val ACTIONS = mapOf(
     "artist" to "Voir l'artiste", "event" to "Voir l'évènement", "radio" to "Lancer la radio",
 )
 
-/** Une carte de partage : un titre ou une radio se lancent ; les autres ouvrent leur écran. */
+/**
+ * Une carte de partage : un titre ou une radio se lancent ; les autres ouvrent leur
+ * écran. Sa famille est dite sous le titre, une carte d'album ressemblant sinon à
+ * celle d'un titre.
+ */
 @Composable
 private fun CartePartage(partage: Partage, aMoi: Boolean) {
     val p = LocalPalette.current
@@ -686,7 +714,9 @@ private fun CartePartage(partage: Partage, aMoi: Boolean) {
     val ouvrir: () -> Unit = {
         when (partage.type) {
             "song" -> lancement.cible("partage-${partage.refId}", Cible.DeTitre(partage.refId))
-            else -> nav.suivre(cibleDe(partage.chemin, BuildConfig.SITE))
+            "radio" -> nav.radio(partage.refId)
+            // Une carte sans chemin : celui que le site lui aurait donné, déduit de sa famille.
+            else -> nav.suivre(cibleDe(partage.chemin.ifBlank { cheminPartage(partage) }, BuildConfig.SITE))
         }
     }
     Row(
@@ -700,18 +730,35 @@ private fun CartePartage(partage: Partage, aMoi: Boolean) {
             .semantics { contentDescription = "${ACTIONS[partage.type] ?: "Ouvrir"} : ${partage.titre}" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Pochette(partage.imageUrl, Modifier.size(48.dp), RoundedCornerShape(8.dp))
+        VignettePartage(partage, 48.dp, surAccent = aMoi)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f, fill = false)) {
             Text(partage.titre, style = Texte.corps.copy(fontWeight = FontWeight.SemiBold), color = if (aMoi) Color.White else p.encre.compose, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            partage.sousTitre?.let { Text(it, style = Texte.secondaire, color = if (aMoi) Color.White.copy(alpha = 0.75f) else p.encreAttenuee.compose, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            Text(
-                if (lancement.enCours == "partage-${partage.refId}") "Chargement…" else ACTIONS[partage.type] ?: "Ouvrir",
-                style = Texte.secondaire.copy(fontWeight = FontWeight.Medium, fontSize = 11.sp),
-                color = if (aMoi) Color.White else p.accent.compose,
-            )
+            partage.sousTitre?.takeIf { it.isNotBlank() }?.let { Text(it, style = Texte.secondaire, color = if (aMoi) Color.White.copy(alpha = 0.75f) else p.encreAttenuee.compose, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val discret = if (aMoi) Color.White.copy(alpha = 0.75f) else p.encreAttenuee.compose
+                Icone(iconePartage(partage.type), description = null, teinte = discret, taille = 11.dp)
+                Spacer(Modifier.width(4.dp))
+                Text("${LIBELLES_PARTAGE[partage.type] ?: "Contenu"} · ", style = Texte.secondaire.copy(fontSize = 11.sp), color = discret, maxLines = 1)
+                Text(
+                    if (lancement.enCours == "partage-${partage.refId}") "Chargement…" else ACTIONS[partage.type] ?: "Ouvrir",
+                    style = Texte.secondaire.copy(fontWeight = FontWeight.Medium, fontSize = 11.sp),
+                    color = if (aMoi) Color.White else p.accent.compose,
+                    maxLines = 1,
+                )
+            }
         }
     }
+}
+
+/** Le chemin du site d'un contenu partagé, quand la carte n'en porte pas (lib/messagerieServer.ts). */
+private fun cheminPartage(partage: Partage): String = when (partage.type) {
+    "song" -> "/son/${partage.refId}"
+    "album", "podcast" -> "/album/${partage.refId}"
+    "playlist" -> "/playlist/${partage.refId}"
+    "artist" -> "/artiste/${partage.refId}"
+    "event" -> "/evenements/${partage.refId}"
+    else -> ""
 }
 
 /** Une image s'affiche dans la bulle, à ses proportions quand on les connaît ; un son s'ouvre à part. */
@@ -764,6 +811,11 @@ private fun Composeur(
     onJoindre: (() -> Unit)? = null,
     onRetirerPhoto: (Uri) -> Unit = {},
     echec: Boolean = false,
+    /** Le contenu du catalogue joint, montré au-dessus du champ jusqu'à l'envoi. */
+    partage: Partage? = null,
+    /** Ouvre le sélecteur de contenu ; absent pour l'assistant et pendant une modification. */
+    onPartager: (() -> Unit)? = null,
+    onRetirerPartage: () -> Unit = {},
 ) {
     val p = LocalPalette.current
     // Envol de la flèche au toucher d'Envoyer (repris de Finday) : elle part vers le haut à droite
@@ -781,7 +833,7 @@ private fun Composeur(
     }
     Column(Modifier.fillMaxWidth().background(p.surface.compose)) {
         HorizontalDivider(color = p.bordure.compose)
-        val renvoyable = echec && !envoi && actif && (texte.isNotBlank() || photos.isNotEmpty())
+        val renvoyable = echec && !envoi && actif && (texte.isNotBlank() || photos.isNotEmpty() || partage != null)
         if (renvoyable) {
             Row(
                 Modifier
@@ -819,6 +871,26 @@ private fun Composeur(
             }
             etapeEnvoi?.let { Text(it, style = Texte.secondaire, color = p.encreAttenuee.compose, modifier = Modifier.padding(start = 14.dp, top = 6.dp)) }
         }
+        if (partage != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 8.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VignettePartage(partage, 40.dp)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(LIBELLES_PARTAGE[partage.type] ?: "Contenu", style = Texte.secondaire, color = p.encreAttenuee.compose)
+                    Text(partage.titre, style = Texte.corps.copy(fontWeight = FontWeight.Medium), color = p.encre.compose, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (!envoi) {
+                    Box(Modifier.size(36.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onRetirerPartage), contentAlignment = Alignment.Center) {
+                        Icone(R.drawable.lucide_x, description = "Retirer le contenu joint", teinte = p.encreAttenuee.compose, taille = 16.dp)
+                    }
+                }
+            }
+        }
         if (reponseA != null || enModification) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.width(3.dp).heightIn(min = 30.dp).background(p.accent.compose))
@@ -836,6 +908,14 @@ private fun Composeur(
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
+            if (onPartager != null) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).clickable(enabled = actif && !envoi, role = Role.Button, onClick = onPartager),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icone(R.drawable.lucide_plus, description = "Joindre un contenu du catalogue", teinte = p.encreAttenuee.compose, taille = 21.dp)
+                }
+            }
             if (onJoindre != null) {
                 Box(
                     Modifier.size(44.dp).clip(CircleShape).clickable(enabled = actif && !envoi && photos.size < PIECES_MAX, role = Role.Button, onClick = onJoindre),
@@ -866,7 +946,7 @@ private fun Composeur(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            val envoyable = actif && (texte.isNotBlank() || photos.isNotEmpty()) && !envoi
+            val envoyable = actif && (texte.isNotBlank() || photos.isNotEmpty() || partage != null) && !envoi
             Box(
                 Modifier.size(44.dp).clip(CircleShape).background(p.accent.compose.copy(alpha = if (envoyable) 1f else 0.4f)).clickable(enabled = envoyable, role = Role.Button, onClick = toucherEnvoi),
                 contentAlignment = Alignment.Center,

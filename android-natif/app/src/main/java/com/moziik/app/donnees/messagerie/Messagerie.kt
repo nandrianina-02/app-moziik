@@ -114,6 +114,14 @@ data class PageMessages(
 @Serializable
 data class PartageEnvoye(val type: String, val refId: String)
 
+/**
+ * GET /api/messagerie/partageables : ce qu'on peut joindre à un message, sept familles
+ * mêlées. Les fiches ont la forme d'une carte de partage, mais ne servent qu'à l'aperçu :
+ * la route d'envoi relit le contenu en base avant d'écrire le message.
+ */
+@Serializable
+data class Partageables(val resultats: List<Partage> = emptyList())
+
 @Serializable
 data class NouveauMessage(
     val corps: String,
@@ -224,6 +232,10 @@ class Messagerie(private val api: MoziikApi) {
     suspend fun signalerSaisie(id: String) {
         appel { api.signalerSaisie(id) }
     }
+
+    /** `type` restreint à une famille (song, album, podcast, playlist, artist, event, radio) ; null pour toutes. */
+    suspend fun partageables(recherche: String?, type: String?): List<Partage> =
+        appel { api.partageables(recherche?.trim()?.ifEmpty { null }, type).resultats }.getOrThrow()
 
     suspend fun destinataires(recherche: String?): Destinataires = appel { api.destinataires(recherche?.trim()?.ifEmpty { null }) }.getOrThrow()
 

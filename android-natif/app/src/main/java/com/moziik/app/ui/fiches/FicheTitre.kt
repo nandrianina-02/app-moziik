@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +40,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.moziik.app.R
 import com.moziik.app.donnees.catalogue.Paroles
 import com.moziik.app.donnees.catalogue.Titre
+import com.moziik.app.donnees.messagerie.PartageEnvoye
 import com.moziik.app.donnees.reseau.messageErreur
 import com.moziik.app.donnees.session.EtatSession
 import com.moziik.app.donnees.session.appel
@@ -56,7 +56,6 @@ import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.lecteur.BadgeParoles
 import com.moziik.app.ui.menus.LocalMenus
 import com.moziik.app.ui.navigation
-import com.moziik.app.ui.partager
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -92,7 +91,6 @@ private fun CorpsTitre(donnees: DonneesTitre, onRetour: () -> Unit) {
     val p = LocalPalette.current
     val nav = navigation()
     val menus = LocalMenus.current
-    val contexte = LocalContext.current
     val portee = rememberCoroutineScope()
     val lecture by c.lecteur.etat.collectAsStateWithLifecycle()
     val session by c.session.etat.collectAsStateWithLifecycle()
@@ -165,14 +163,10 @@ private fun CorpsTitre(donnees: DonneesTitre, onRetour: () -> Unit) {
                     },
                 )
                 BoutonTelechargerTitre(titre)
-                BoutonFiche(
-                    R.drawable.lucide_share_2, null,
-                    onClick = {
-                        partager(contexte, "son/${titre.id}", titre.title)
-                        // Compté côté site, sans attendre ni signaler d'échec : le partage a eu lieu.
-                        portee.launch { appel { c.reseau.api.partage(titre.id) } }
-                    },
-                    description = "Partager",
+                BoutonPartageFiche(
+                    PartageEnvoye("song", titre.id), "son/${titre.id}", titre.title,
+                    // Compté côté site, sans attendre ni signaler d'échec : le partage a eu lieu.
+                    onLienPartage = { portee.launch { appel { c.reseau.api.partage(titre.id) } } },
                 )
             }
         }
@@ -196,6 +190,13 @@ private fun CorpsTitre(donnees: DonneesTitre, onRetour: () -> Unit) {
                         Text(album.title.orEmpty(), style = Texte.corps.copy(fontWeight = FontWeight.Medium), color = p.encre.compose, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Icone(R.drawable.lucide_disc_3, description = null, teinte = p.encreAttenuee.compose, taille = 18.dp)
+                }
+            }
+        }
+        if (aDesCredits(titre)) {
+            item(key = "credits") {
+                SectionFiche("Crédits") {
+                    CreditsTitre(titre, onArtiste = { nav.artiste(it) }, modifier = Modifier.padding(horizontal = 16.dp))
                 }
             }
         }

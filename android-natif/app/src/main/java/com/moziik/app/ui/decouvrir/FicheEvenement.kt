@@ -2,7 +2,9 @@
 
 package com.moziik.app.ui.decouvrir
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.provider.CalendarContract
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -47,6 +49,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.moziik.app.R
 import com.moziik.app.donnees.catalogue.Billet
 import com.moziik.app.donnees.catalogue.EvenementDetail
+import com.moziik.app.donnees.messagerie.PartageEnvoye
+import com.moziik.app.ui.fiches.BoutonPartageFiche
 import com.moziik.app.donnees.reseau.messageErreur
 import com.moziik.app.donnees.session.EtatSession
 import com.moziik.app.lecteur.AlerteLecture
@@ -63,8 +67,8 @@ import com.moziik.app.ui.fiches.BoutonFiche
 import com.moziik.app.ui.fiches.ContenuFiche
 import com.moziik.app.ui.fiches.ModeleFiche
 import com.moziik.app.ui.navigation
+import com.moziik.app.ui.lienPartage
 import com.moziik.app.ui.ouvrirLien
-import com.moziik.app.ui.partager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -165,6 +169,14 @@ private fun CorpsEvenement(donnees: DonneesEvenement, onRetour: () -> Unit) {
                 }
                 Spacer(Modifier.height(12.dp))
                 quand?.let { InfoFiche(R.drawable.lucide_calendar_days, it) }
+                // Sous la date, à laquelle il se rapporte ; rien à noter pour un évènement passé.
+                if (date != null && moment != Moment.PASSE) {
+                    LienInfo(R.drawable.lucide_plus, "Ajouter à mon agenda") {
+                        if (!ajouterALAgenda(contexte, e, date, fin, lieu)) {
+                            c.alertes.signaler(AlerteLecture.Message("Aucune application d'agenda ne peut recevoir cet évènement sur ce téléphone."))
+                        }
+                    }
+                }
                 if (lieu.isNotBlank()) InfoFiche(R.drawable.lucide_map_pin, lieu)
                 prixMin?.let { InfoFiche(R.drawable.lucide_ticket, if (it == 0.0) "Entrée libre" else "À partir de ${prix(it, donnees.devise)}") }
                 if (interesses > 0) InfoFiche(R.drawable.lucide_users, "$interesses intéressé${if (interesses > 1) "s" else ""}")
@@ -196,7 +208,7 @@ private fun CorpsEvenement(donnees: DonneesEvenement, onRetour: () -> Unit) {
                             }
                         },
                     )
-                    BoutonFiche(R.drawable.lucide_share_2, null, onClick = { partager(contexte, "evenements/${e.id}", e.title) }, description = "Partager")
+                    BoutonPartageFiche(PartageEnvoye("event", e.id), "evenements/${e.id}", e.title)
                 }
             }
         }
@@ -366,6 +378,30 @@ private fun LigneBillet(b: Billet, devise: String) {
                 }
             }
         }
+    }
+}
+
+/**
+ * L'évènement proposé à l'agenda du téléphone, qui le fait confirmer : aucune permission
+ * n'est demandée à la personne. Sans heure de fin connue, l'agenda applique sa durée par
+ * défaut plutôt qu'une durée inventée ici. Faux si aucune application ne le prend.
+ */
+private fun ajouterALAgenda(contexte: android.content.Context, e: EvenementDetail, debut: java.util.Date, fin: java.util.Date?, lieu: String): Boolean {
+    val description = listOfNotNull(e.description?.trim()?.takeIf { it.isNotEmpty() }?.take(2000), lienPartage("evenements/${e.id}"))
+        .joinToString("\n\n")
+    val intention = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+        .putExtra(CalendarContract.Events.TITLE, e.title)
+        .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, debut.time)
+        .putExtra(CalendarContract.Events.DESCRIPTION, description)
+    fin?.takeIf { it.after(debut) }?.let { intention.putExtra(CalendarContract.EXTRA_EVENT_END_TIME, it.time) }
+    if (lieu.isNotBlank()) intention.putExtra(CalendarContract.Events.EVENT_LOCATION, lieu)
+    return try {
+        contexte.startActivity(intention.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (ex: ActivityNotFoundException) {
+        false
+    } catch (ex: SecurityException) {
+        false
     }
 }
 

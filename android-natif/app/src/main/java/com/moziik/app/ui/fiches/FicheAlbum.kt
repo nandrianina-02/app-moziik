@@ -21,13 +21,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.moziik.app.R
 import com.moziik.app.donnees.catalogue.AlbumCourt
 import com.moziik.app.donnees.catalogue.AlbumDetail
+import com.moziik.app.donnees.messagerie.PartageEnvoye
 import com.moziik.app.donnees.reseau.messageErreur
 import com.moziik.app.donnees.session.EtatSession
 import com.moziik.app.lecteur.AlerteLecture
@@ -40,7 +40,6 @@ import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.menus.LocalMenus
 import com.moziik.app.ui.menus.MenuCollection
 import com.moziik.app.ui.navigation
-import com.moziik.app.ui.partager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -77,7 +76,6 @@ private fun CorpsAlbum(donnees: DonneesAlbum, onRetour: () -> Unit) {
     val p = LocalPalette.current
     val nav = navigation()
     val menus = LocalMenus.current
-    val contexte = LocalContext.current
     val portee = rememberCoroutineScope()
     val lecture by c.lecteur.etat.collectAsStateWithLifecycle()
     val session by c.session.etat.collectAsStateWithLifecycle()
@@ -178,6 +176,8 @@ private fun CorpsAlbum(donnees: DonneesAlbum, onRetour: () -> Unit) {
             unite = unite,
             onFermer = { menuOuvert = false },
             onPartager = { partager(contexte, "album/${album.id}", album.title) },
+            // Le site corrige la famille à l'envoi : un podcast reste un podcast sur la carte.
+            envoi = PartageEnvoye("album", album.id),
         )
     }
 }

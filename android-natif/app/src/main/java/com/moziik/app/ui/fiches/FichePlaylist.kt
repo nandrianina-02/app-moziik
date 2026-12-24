@@ -31,7 +31,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.moziik.app.R
 import com.moziik.app.donnees.catalogue.PlaylistDetail
+import com.moziik.app.donnees.messagerie.PartageEnvoye
 import com.moziik.app.donnees.catalogue.Resultat
 import com.moziik.app.donnees.catalogue.Titre
 import com.moziik.app.donnees.reseau.messageErreur
@@ -61,7 +61,6 @@ import com.moziik.app.ui.menus.Confirmation
 import com.moziik.app.ui.menus.DialoguePlaylist
 import com.moziik.app.ui.menus.Feuille
 import com.moziik.app.ui.menus.LocalMenus
-import com.moziik.app.ui.partager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -131,7 +130,6 @@ private fun CorpsPlaylist(playlist: PlaylistDetail, onRetour: () -> Unit, onRech
     val c = conteneur()
     val p = LocalPalette.current
     val menus = LocalMenus.current
-    val contexte = LocalContext.current
     val portee = rememberCoroutineScope()
     val lecture by c.lecteur.etat.collectAsStateWithLifecycle()
     val session by c.session.etat.collectAsStateWithLifecycle()
@@ -407,6 +405,7 @@ private fun CorpsPlaylist(playlist: PlaylistDetail, onRetour: () -> Unit, onRech
             onFermer = { menuOuvert = false },
             // Une playlist privée ne se partage pas : son lien ne s'ouvrirait chez personne.
             onPartager = if (playlist.isPublic) ({ partager(contexte, "playlist/${playlist.id}", playlist.title) }) else null,
+            envoi = if (playlist.isPublic) PartageEnvoye("playlist", playlist.id) else null,
         )
     }
     if (edition) {

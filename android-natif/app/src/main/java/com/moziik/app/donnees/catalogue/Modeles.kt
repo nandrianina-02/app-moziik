@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.Json
 
 /**
  * Les formes du catalogue telles que le site les renvoie. Seuls les champs
@@ -54,9 +55,40 @@ data class Titre(
     /** Dans une recherche : la ligne des paroles qui contient la saisie (section « Dans les paroles »). */
     val extraitParoles: String? = null,
     @Serializable(with = AlbumSouple::class) val album: AlbumDuTitre? = null,
+    /** Crédits, renvoyés par la fiche (GET /api/songs/{id}) ; les listes ne les sélectionnent pas. */
+    val composer: String? = null,
+    val producer: String? = null,
+    val musicalKey: String? = null,
+    val isrc: String? = null,
+    val copyright: String? = null,
+    /**
+     * Les artistes invités, gardés bruts : une forme inattendue ne doit priver que les
+     * crédits, pas faire tomber toutes les listes de titres qui passent par ce modèle.
+     */
+    @SerialName("featuring") val featuringBrut: JsonElement? = null,
 ) {
     /** Un brouillon n'est jamais proposé à l'écoute (spécification, domaine D). */
     val publie: Boolean get() = status == null || status == "published"
+
+    /** Les invités lisibles ; un artiste supprimé depuis laisse un crédit vide, écarté ici. */
+    val invites: List<ArtisteInvite>
+        get() {
+            val brut = featuringBrut as? JsonArray ?: return emptyList()
+            return brut.mapNotNull { runCatching { lecteurCredits.decodeFromJsonElement(ArtisteInvite.serializer(), it) }.getOrNull() }
+                .filter { it.artist?.stageName != null }
+        }
+}
+
+/** Un artiste en featuring ; `confirmed` : il a accepté le crédit (CreditsPanel du site). */
+@Serializable
+data class ArtisteInvite(
+    @Serializable(with = ArtisteSouple::class) val artist: ArtisteCourt? = null,
+    val confirmed: Boolean = false,
+)
+
+private val lecteurCredits = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true
 }
 
 /** L'album d'un titre : peuplé sur la fiche titre, simple identifiant dans les listes. */
@@ -426,7 +458,13 @@ data class ArtisteDetail(
     val followersCount: Int = 0,
     val totalPlays: Int = 0,
     val songsCount: Int = 0,
+    /** Absent de la carte résumée (?resume=1) et des réponses anciennes : liste vide. */
+    val socialLinks: List<LienSocial> = emptyList(),
 )
+
+/** Un lien de l'artiste vers un réseau (facebook, instagram, tiktok, youtube, website…). */
+@Serializable
+data class LienSocial(val platform: String = "", val url: String = "")
 
 @Serializable
 data class ArtistesSuivis(val artists: List<ArtisteCarte> = emptyList())

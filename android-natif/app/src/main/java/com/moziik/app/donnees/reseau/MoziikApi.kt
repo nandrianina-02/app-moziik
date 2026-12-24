@@ -496,6 +496,10 @@ interface MoziikApi {
     @GET("api/messagerie/destinataires")
     suspend fun destinataires(@Query("q") recherche: String?): Destinataires
 
+    /** Sans recherche, les nouveautés de chaque famille ; huit par famille au plus. */
+    @GET("api/messagerie/partageables")
+    suspend fun partageables(@Query("q") recherche: String?, @Query("type") type: String?): com.moziik.app.donnees.messagerie.Partageables
+
     @POST("api/messagerie/conversations")
     suspend fun ouvrirConversation(@Body corps: ConversationAOuvrir): ReponseConversation
 

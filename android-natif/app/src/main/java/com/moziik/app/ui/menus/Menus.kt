@@ -256,9 +256,12 @@ fun MenuCollection(
     onFermer: () -> Unit,
     unite: String = "titre",
     onPartager: (() -> Unit)? = null,
+    /** La carte envoyée dans un message ; absente, la ligne n'apparaît pas. */
+    envoi: PartageEnvoye? = null,
 ) {
     val c = conteneur()
     val p = LocalPalette.current
+    val menus = LocalMenus.current
     val lecture by c.lecteur.etat.collectAsStateWithLifecycle()
     val n = titres.count { it.publie }
     val compte = "$n $unite${if (n > 1) "s" else ""}"
@@ -287,8 +290,15 @@ fun MenuCollection(
                 onFermer()
             }
         }
+        envoi?.let { carte ->
+            LigneMenu(R.drawable.lucide_send_horizontal, "Envoyer dans un message") {
+                onFermer()
+                if (c.session.etat.value is EtatSession.Connecte) menus.envoyerDansUnMessage(carte)
+                else c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour écrire aux autres membres."))
+            }
+        }
         onPartager?.let { partage ->
-            LigneMenu(R.drawable.lucide_share_2, "Partager") {
+            LigneMenu(R.drawable.lucide_share_2, "Partager le lien") {
                 partage()
                 onFermer()
             }

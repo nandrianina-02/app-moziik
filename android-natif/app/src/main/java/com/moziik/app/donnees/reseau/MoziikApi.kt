@@ -59,7 +59,9 @@ import com.moziik.app.donnees.compte.StatistiquesArtiste
 import com.moziik.app.donnees.compte.Bilan
 import com.moziik.app.donnees.compte.ModeCourant
 import com.moziik.app.donnees.compte.ModificationProfil
+import com.moziik.app.donnees.compte.PageActivite
 import com.moziik.app.donnees.compte.ThemesCompte
+import okhttp3.ResponseBody
 import retrofit2.http.Body
 import com.moziik.app.donnees.social.Blend
 import com.moziik.app.donnees.social.DemandeCollaboration
@@ -400,6 +402,18 @@ interface MoziikApi {
     @PATCH("api/me/profile")
     suspend fun modifierProfil(@Body corps: ModificationProfil)
 
+    /** Supprime le compte connecté, ses playlists, commentaires, sessions et abonnement ; 409 si un abonnement par carte court. */
+    @DELETE("api/me")
+    suspend fun supprimerCompte()
+
+    /** Les données du compte en JSON, lues telles quelles pour être enregistrées en fichier. */
+    @GET("api/me/export")
+    suspend fun exporterDonnees(): ResponseBody
+
+    /** L'historique du compte, du plus récent au plus ancien ; un type inconnu est ignoré par le site. */
+    @GET("api/me/activite")
+    suspend fun activite(@Query("avant") avant: String?, @Query("type") type: String?, @Query("limite") limite: Int): PageActivite
+
     @PUT("api/me/univers")
     suspend fun changerUnivers(@Body corps: ChoixUnivers)
 
@@ -556,6 +570,8 @@ data class ProfilUtilisateur(
     val hasPassword: Boolean = false,
     val hasGoogleAccount: Boolean = false,
     val createdAt: String? = null,
+    /** Vide si aucun numéro ; absent (null) d'un site qui ne le gère pas encore : le champ n'est alors pas proposé. */
+    val phone: String? = null,
 )
 
 @Serializable

@@ -1,17 +1,28 @@
 package com.moziik.app.donnees.compte
 
+import android.content.ContentValues
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
 import com.moziik.app.donnees.reseau.JsonMoziik
 import com.moziik.app.donnees.reseau.MoziikApi
 import com.moziik.app.theme.PreferenceTheme
 import com.moziik.app.donnees.session.appel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import java.io.File
+import java.io.IOException
 
 // ------------------------------------------------------------ Formes de l'API
 
@@ -76,8 +87,30 @@ data class Appareils(val devices: List<Appareil> = emptyList())
 @Serializable
 data class ChangementMotDePasse(val currentPassword: String? = null, val newPassword: String)
 
+/** `phone` : une chaîne vide retire le numéro (app/api/me/profile du site). Absent, il n'est pas touché. */
 @Serializable
-data class ModificationProfil(val name: String? = null, val username: String? = null, val avatarUrl: String? = null)
+data class ModificationProfil(val name: String? = null, val username: String? = null, val avatarUrl: String? = null, val phone: String? = null)
+
+/**
+ * Une entrée de l'historique d'activité (lib/activite.ts du site). Valeurs par
+ * défaut partout : une entrée incomplète s'affiche sans faire tomber la page.
+ */
+@Serializable
+data class EntreeActivite(
+    @SerialName("_id") val id: String = "",
+    /** ecoute, commentaire, playlist, publication, evenement, abonnement, connexion, support. */
+    val type: String = "",
+    /** Date ISO : elle ordonne le fil et sert de curseur pour la page suivante. */
+    val at: String = "",
+    val titre: String = "",
+    val detail: String? = null,
+    /** Chemin du site (/son/…, /playlist/…, /evenements/…), absent si le contenu a disparu. */
+    val href: String? = null,
+    val coverUrl: String? = null,
+)
+
+@Serializable
+data class PageActivite(val entrees: List<EntreeActivite> = emptyList(), val encore: Boolean = false)
 
 @Serializable
 data class ChoixUnivers(val univers: String)
@@ -124,9 +157,41 @@ class Compte(private val api: MoziikApi) {
         appel { api.changerMotDePasse(ChangementMotDePasse(actuel?.ifEmpty { null }, nouveau)) }.getOrThrow()
     }
 
-    suspend fun modifierProfil(nom: String?, nomUtilisateur: String?) {
-        appel { api.modifierProfil(ModificationProfil(nom?.trim(), nomUtilisateur?.trim()?.lowercase())) }.getOrThrow()
+    /** `telephone` : null le laisse tel quel, une chaîne vide le retire. */
+    suspend fun modifierProfil(nom: String?, nomUtilisateur: String?, telephone: String? = null) {
+        appel { api.modifierProfil(ModificationProfil(nom?.trim(), nomUtilisateur?.trim()?.lowercase(), phone = telephone?.trim())) }.getOrThrow()
     }
+
+    /**
+     * Supprime le compte et tout ce qui lui appartient (DELETE /api/me). Le site
+     * refuse en 409 tant qu'un abonnement par carte court : la suppression
+     * n'arrêterait pas le prélèvement.
+     */
+    suspend fun supprimerCompte() {
+        appel { api.supprimerCompte() }.getOrThrow()
+    }
+
+    /**
+     * La copie des données du compte, en JSON (GET /api/me/export), telle que le
+     * site l'écrit. Un corps qui n'est pas du JSON (portail Wi-Fi, page d'erreur
+     * rendue en 200) est refusé plutôt qu'enregistré comme s'il était l'export.
+     */
+    suspend fun exporterDonnees(): ByteArray {
+        val corps = appel { api.exporterDonnees() }.getOrThrow()
+        return withContext(Dispatchers.IO) {
+            corps.use { c ->
+                val json = c.contentType()?.toString().orEmpty().contains("json")
+                val octets = c.bytes()
+                val debut = octets.firstOrNull { it > ' '.code.toByte() }
+                if (!json || debut != '{'.code.toByte()) throw SerializationException("Export illisible")
+                octets
+            }
+        }
+    }
+
+    /** Une page de l'historique d'activité, du plus récent au plus ancien ; `avant` : date de la dernière entrée déjà lue. */
+    suspend fun activite(avant: String?, type: String?, limite: Int = 30): PageActivite =
+        appel { api.activite(avant, type, limite) }.getOrThrow()
 
     /** `adresse` : `/media/<fichierId>` d'une photo déjà envoyée (dossier avatars). */
     suspend fun changerPhoto(adresse: String) {
@@ -149,6 +214,56 @@ class Compte(private val api: MoziikApi) {
             appel { api.themes() }.getOrNull()?.let { t -> return if (t.hasPremium && t.theme != null) t.theme else t.siteTheme }
         }
         return appel { api.themeDuSite().theme }.getOrNull()
+    }
+}
+
+// ------------------------------------------------------------ Export des données
+
+/** Où l'export a fini. */
+sealed interface ExportEnregistre {
+    /** Dans le dossier Téléchargements du téléphone, sous ce nom (Android le renomme s'il existe déjà). */
+    data class Telechargements(val nom: String) : ExportEnregistre
+    /** Avant Android 10 : écrit dans le cache, prêté au partage système pour que la personne choisisse où le garder. */
+    data class APartager(val uri: Uri) : ExportEnregistre
+}
+
+/**
+ * Range l'export. Android 10 et plus : MediaStore, dans Téléchargements, sans
+ * aucune autorisation. Avant, écrire dans Téléchargements demanderait l'accès
+ * à tout le stockage : le fichier passe plutôt par le dossier de partage du
+ * cache (FileProvider `.partage`, déjà déclaré pour les cartes de partage).
+ */
+suspend fun enregistrerExport(contexte: Context, octets: ByteArray, nom: String): ExportEnregistre = withContext(Dispatchers.IO) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val resolveur = contexte.contentResolver
+        val valeurs = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, nom)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            // Caché aux autres applications tant qu'il n'est pas écrit en entier.
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolveur.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, valeurs) ?: throw IOException("Téléchargements inaccessible")
+        try {
+            val flux = resolveur.openOutputStream(uri) ?: throw IOException("Écriture impossible")
+            flux.use { it.write(octets) }
+            resolveur.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        } catch (e: Exception) {
+            // Pas de fichier à moitié écrit laissé dans Téléchargements.
+            runCatching { resolveur.delete(uri, null, null) }
+            throw e
+        }
+        val reel = runCatching {
+            resolveur.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull()
+        ExportEnregistre.Telechargements(reel ?: nom)
+    } else {
+        val dossier = File(contexte.cacheDir, "partage").apply { mkdirs() }
+        // Un export précédent ne reste pas dans le cache : ce sont des données personnelles.
+        dossier.listFiles()?.filter { it.name.startsWith("moziik-donnees-") }?.forEach { it.delete() }
+        val fichier = File(dossier, nom)
+        fichier.writeBytes(octets)
+        ExportEnregistre.APartager(FileProvider.getUriForFile(contexte, "${contexte.packageName}.partage", fichier))
     }
 }
 

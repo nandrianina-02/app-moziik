@@ -46,6 +46,7 @@ import com.moziik.app.BuildConfig
 import com.moziik.app.R
 import com.moziik.app.donnees.reseau.Profil
 import com.moziik.app.donnees.reseau.adresseMedia
+import com.moziik.app.donnees.session.EtatSession
 import com.moziik.app.theme.LocalPalette
 import com.moziik.app.theme.Texte
 import com.moziik.app.theme.compose
@@ -61,7 +62,12 @@ import com.moziik.app.ui.composants.LogoMoziik
 @Composable
 fun EcranMonCompte(onOuvrir: (String) -> Unit) {
     val c = conteneur()
-    val modele: CompteModele = viewModel { CompteModele(c) }
+    // Un modèle par compte : après une déconnexion ou une suppression, le compte suivant
+    // ne doit pas retrouver le profil du précédent, gardé par l'entrée de navigation.
+    // Lu une fois : cet écran n'est composé que connecté, et garde sa clé pendant le
+    // fondu de sortie qui suit une déconnexion.
+    val compteId = remember { (c.session.etat.value as? EtatSession.Connecte)?.utilisateur?.id.orEmpty() }
+    val modele: CompteModele = viewModel(key = "compte-$compteId") { CompteModele(c) }
     val profil by modele.profil.collectAsStateWithLifecycle()
     val deconnexion by modele.deconnexion.collectAsStateWithLifecycle()
 
@@ -164,12 +170,13 @@ private val ESPACE_ARTISTE = Rubrique("compte/artiste", R.drawable.lucide_chart_
 private val RUBRIQUES = listOf(
     Rubrique("compte/bilan", R.drawable.lucide_calendar_days, "Ton année", "Tes titres, artistes et genres de l'année"),
     Rubrique("amis", R.drawable.lucide_users, "Amis", "Ce qu'écoutent les membres que tu suis, Blend"),
-    Rubrique("compte/profil", R.drawable.lucide_user_round_pen, "Profil", "Nom affiché, nom d'utilisateur"),
+    Rubrique("compte/profil", R.drawable.lucide_user_round_pen, "Profil", "Nom affiché, nom d'utilisateur, téléphone"),
     Rubrique("compte/preferences", R.drawable.lucide_sliders_horizontal, "Préférences", "Univers musical, mode d'écoute"),
     Rubrique("compte/lecture", R.drawable.lucide_headphones, "Lecture", "Qualité d'écoute, économie de données"),
     Rubrique("compte/apparence", R.drawable.lucide_palette, "Apparence", "Clair, sombre, comme le téléphone"),
     Rubrique("compte/abonnement", R.drawable.lucide_crown, "Abonnement", "Premium, échéance, avantages"),
-    Rubrique("compte/securite", R.drawable.lucide_shield, "Sécurité", "Mot de passe, appareils connectés"),
+    Rubrique("compte/activite", R.drawable.lucide_history, "Activité", "Écoutes, playlists, connexions, jour par jour"),
+    Rubrique("compte/securite", R.drawable.lucide_shield, "Sécurité", "Mot de passe, appareils, export et suppression du compte"),
 )
 
 @Composable

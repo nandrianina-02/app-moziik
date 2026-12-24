@@ -66,7 +66,7 @@ import com.moziik.app.theme.compose
  * icône à gauche, bordure qui passe à l'accent quand le champ est actif.
  */
 
-enum class Saisie { TEXTE, EMAIL, MOT_DE_PASSE, NOM }
+enum class Saisie { TEXTE, EMAIL, MOT_DE_PASSE, NOM, TELEPHONE }
 
 @Composable
 fun ChampTexte(
@@ -117,6 +117,7 @@ fun ChampTexte(
                         keyboardType = when (saisie) {
                             Saisie.EMAIL -> KeyboardType.Email
                             Saisie.MOT_DE_PASSE -> KeyboardType.Password
+                            Saisie.TELEPHONE -> KeyboardType.Phone
                             else -> KeyboardType.Text
                         },
                         imeAction = actionClavier,

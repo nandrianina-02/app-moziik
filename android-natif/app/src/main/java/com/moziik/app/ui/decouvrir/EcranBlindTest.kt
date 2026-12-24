@@ -78,6 +78,8 @@ import com.moziik.app.ui.composants.Egaliseur
 import com.moziik.app.ui.composants.Icone
 import com.moziik.app.ui.composants.Pochette
 import com.moziik.app.ui.composants.apparition
+import com.moziik.app.ui.composants.apparitionUneFois
+import com.moziik.app.ui.composants.rememberVus
 import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.fiches.BarreRetour
 import com.moziik.app.ui.partager
@@ -221,24 +223,26 @@ fun EcranBlindTest(onRetour: () -> Unit, onConnexion: () -> Unit) {
 @Composable
 private fun Regles(record: Int, erreur: String?, connecte: Boolean, onJouer: () -> Unit, onConnexion: () -> Unit) {
     val p = LocalPalette.current
+    // Les entrées jouées sont gardées : revenir sur le jeu (après la connexion, par exemple) ne les rejoue pas.
+    val vus = rememberVus()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp)) {
-        Box(Modifier.size(64.dp).clip(CircleShape).background(p.accent.compose).apparition(0), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(64.dp).clip(CircleShape).background(p.accent.compose).apparitionUneFois("icone", 0, vus), contentAlignment = Alignment.Center) {
             Icone(R.drawable.lucide_gamepad_2, description = null, teinte = p.base.compose, taille = 30.dp)
         }
         Spacer(Modifier.height(20.dp))
-        Text("Blind test", style = Texte.titreFiche.copy(fontSize = 30.sp, lineHeight = 36.sp), color = p.encre.compose, modifier = Modifier.apparition(1))
+        Text("Blind test", style = Texte.titreFiche.copy(fontSize = 30.sp, lineHeight = 36.sp), color = p.encre.compose, modifier = Modifier.apparitionUneFois("titre", 1, vus))
         Spacer(Modifier.height(8.dp))
         Text(
             "Dix extraits de dix secondes. Trouvez le titre parmi quatre propositions : plus vous répondez vite, plus vous marquez, et les bonnes réponses d'affilée rapportent un bonus.",
-            style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.apparition(2),
+            style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.apparitionUneFois("regles", 2, vus),
         )
         if (record > 0) {
-            Text("Votre record : $record points", style = Texte.corpsFort, color = p.accent.compose, modifier = Modifier.padding(top = 16.dp).apparition(3))
+            Text("Votre record : $record points", style = Texte.corpsFort, color = p.accent.compose, modifier = Modifier.padding(top = 16.dp).apparitionUneFois("record", 3, vus))
         }
         erreur?.let { Text(it, style = Texte.secondaire, color = p.danger.compose, modifier = Modifier.padding(top = 12.dp)) }
         Spacer(Modifier.height(28.dp))
         if (connecte) {
-            BoutonPrincipal("Jouer", onJouer, Modifier.apparition(4))
+            BoutonPrincipal("Jouer", onJouer, Modifier.apparitionUneFois("jouer", 4, vus))
         } else {
             Text("Connectez-vous pour jouer : les extraits utilisent votre compte.", style = Texte.corps, color = p.encreAttenuee.compose)
             Spacer(Modifier.height(12.dp))

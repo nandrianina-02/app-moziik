@@ -14,7 +14,7 @@ data class DemandeIA(val demande: String)
 @Serializable
 data class TitrePropose(
     @SerialName("_id") val id: String,
-    val title: String,
+    val title: String = "",
     val artiste: String = "",
     val genre: String? = null,
     val duration: Double? = null,

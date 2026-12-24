@@ -15,6 +15,7 @@ import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
 import java.io.File
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import retrofit2.Invocation
 
 /** Le lecteur JSON de l'app : le site ajoute des champs au fil du temps, l'app ignore ceux qu'elle ne connaît pas. */
 val JsonMoziik = Json {
@@ -113,6 +114,35 @@ fun renouvellementPar(client: OkHttpClient, site: String): (String) -> Renouvele
     }
 }
 
+/** Délai de lecture ordinaire : au-delà, le site ou le réseau est en panne, mieux vaut le dire vite. */
+private const val DELAI_LECTURE_S = 20L
+
+/** Une réponse de l'IA (playlist, assistant, traduction) prend parfois plusieurs dizaines de secondes. */
+private const val DELAI_LECTURE_IA_S = 60L
+
+/**
+ * Marque une route de [MoziikApi] dont la réponse est lente par nature
+ * (génération par l'IA) : elle reçoit un délai de lecture long, les autres
+ * gardent le délai ordinaire.
+ */
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+annotation class ReponseLente
+
+/**
+ * Allonge le délai de lecture des seules routes marquées [ReponseLente].
+ * Retrofit attache à chaque requête la méthode appelée (tag [Invocation]) :
+ * pas d'en-tête interne à retirer avant l'envoi. Intercepteur d'application,
+ * le seul endroit où OkHttp permet de changer un délai par appel.
+ */
+class DelaiSelonRoute : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val requete = chain.request()
+        val lente = requete.tag(Invocation::class.java)?.method()?.isAnnotationPresent(ReponseLente::class.java) == true
+        return if (lente) chain.withReadTimeout(DELAI_LECTURE_IA_S.toInt(), TimeUnit.SECONDS).proceed(requete) else chain.proceed(requete)
+    }
+}
+
 /** Le client HTTP et l'API, tels que l'app les utilise. */
 /** `cache` : le dossier des réponses gardées pour le hors connexion ; sans lui (tests), pas de cache. */
 class Reseau(site: String, stockage: StockageSession, cache: File? = null) {
@@ -123,14 +153,15 @@ class Reseau(site: String, stockage: StockageSession, cache: File? = null) {
      */
     val clientPublic: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        // 60 s : une réponse de l'IA (playlist, assistant) prend parfois plusieurs dizaines de secondes.
-        .readTimeout(60, TimeUnit.SECONDS)
+        // Les routes d'IA, plus lentes, reçoivent leur propre délai (DelaiSelonRoute).
+        .readTimeout(DELAI_LECTURE_S, TimeUnit.SECONDS)
         .build()
     private val base = clientPublic
 
     val cacheHorsLigne: CacheHorsLigne? = cache?.let { CacheHorsLigne(it, site.toHttpUrlOrNull(), stockage) }
 
     val client: OkHttpClient = base.newBuilder()
+        .addInterceptor(DelaiSelonRoute())
         .apply { cacheHorsLigne?.let { addInterceptor(it) } }
         .addInterceptor(AjoutJeton(stockage, site.toHttpUrlOrNull()?.host))
         .authenticator(RenouvellementJeton(stockage, renouvellementPar(base, site)))

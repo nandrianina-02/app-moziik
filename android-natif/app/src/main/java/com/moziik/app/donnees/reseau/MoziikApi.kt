@@ -418,12 +418,15 @@ interface MoziikApi {
 
     // Fonctions IA, chacune activable par l'administration (aiFeatures)
 
+    @ReponseLente
     @POST("api/ai/playlist")
     suspend fun composerPlaylist(@Body corps: DemandeIA, @Query("univers") univers: String?): ReponsePropositionPlaylist
 
+    @ReponseLente
     @POST("api/ai/search")
     suspend fun rechercheIA(@Body corps: DemandeIA): ResultatRechercheIA
 
+    @ReponseLente
     @POST("api/lyrics/translate")
     suspend fun traduire(@Body corps: Traduction): Traduite
 
@@ -431,6 +434,7 @@ interface MoziikApi {
     @GET("api/messagerie/assistant")
     suspend fun assistant(): FilAssistant
 
+    @ReponseLente
     @POST("api/messagerie/assistant")
     suspend fun demanderAssistant(@Body corps: DemandeIA, @Query("univers") univers: String?): EchangeAssistant
 

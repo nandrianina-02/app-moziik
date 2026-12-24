@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +40,7 @@ import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.menus.LocalMenus
 import com.moziik.app.ui.navigation
 import com.moziik.app.ui.partager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -82,7 +84,8 @@ private fun CorpsAlbum(donnees: DonneesAlbum, onRetour: () -> Unit) {
     val titres = album.songs
     // Un podcast compte des épisodes, pas des titres.
     val unite = if (album.type == "podcast") "épisode" else "titre"
-    var enregistre by remember(donnees) { mutableStateOf(donnees.enregistre) }
+    // Gardé au retour sur la fiche : sinon un album ajouté redevenait « Ajouter » après un détour par l'artiste.
+    var enregistre by rememberSaveable(donnees) { mutableStateOf(donnees.enregistre) }
     var bascule by remember { mutableStateOf(false) }
 
     val liste = rememberLazyListState()
@@ -103,13 +106,17 @@ private fun CorpsAlbum(donnees: DonneesAlbum, onRetour: () -> Unit) {
                     titres.sumOf { it.duration }.takeIf { it > 0 }?.let(::dureeTotale),
                 ),
             ) {
-                BoutonFiche(R.drawable.lucide_play_plein, "Tout écouter", onClick = { c.lecteur.lire(titres, 0, album.title) }, principal = true)
-                BoutonFiche(R.drawable.lucide_shuffle, null, onClick = { c.lecteur.lire(titres.shuffled(), 0, album.title) }, description = "Lecture aléatoire")
+                // Sans piste publiée, rien à lancer : pas de bouton qui ne ferait rien (comme la fiche playlist).
+                if (titres.isNotEmpty()) {
+                    BoutonFiche(R.drawable.lucide_play_plein, "Tout écouter", onClick = { c.lecteur.lire(titres, 0, album.title) }, principal = true)
+                    BoutonFiche(R.drawable.lucide_shuffle, null, onClick = { c.lecteur.lire(titres.shuffled(), 0, album.title) }, description = "Lecture aléatoire")
+                }
                 BoutonFiche(
                     if (enregistre) R.drawable.lucide_check else R.drawable.lucide_plus,
                     if (enregistre) "Ajouté" else "Ajouter",
                     actif = enregistre,
                     chargement = bascule,
+                    pulsation = enregistre,
                     onClick = {
                         if (session !is EtatSession.Connecte) {
                             c.alertes.signaler(AlerteLecture.Message("Connecte-toi pour enregistrer un album."))
@@ -118,13 +125,13 @@ private fun CorpsAlbum(donnees: DonneesAlbum, onRetour: () -> Unit) {
                             portee.launch {
                                 runCatching { c.catalogue.basculerAlbum(album.id) }
                                     .onSuccess { enregistre = it }
-                                    .onFailure { c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
+                                    .onFailure { if (it !is CancellationException) c.alertes.signaler(AlerteLecture.Message(messageErreur(it))) }
                                 bascule = false
                             }
                         }
                     },
                 )
-                BoutonTelechargerLot(titres, "album", album.title, albumId = album.id)
+                if (titres.isNotEmpty()) BoutonTelechargerLot(titres, "album", album.title, albumId = album.id)
                 BoutonFiche(R.drawable.lucide_share_2, null, onClick = { partager(contexte, "album/${album.id}", album.title) }, description = "Partager")
             }
         }
@@ -133,12 +140,16 @@ private fun CorpsAlbum(donnees: DonneesAlbum, onRetour: () -> Unit) {
                 Text(texte, style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp))
             }
         }
+        // L'intitulé puis, s'il n'y a rien dessous, le dire : l'inverse laissait un titre de section orphelin.
+        item(key = "pistes-titre") { SectionFiche(if (album.type == "podcast") "Épisodes" else "Pistes") {} }
         if (titres.isEmpty()) {
             item(key = "vide") {
-                Text("Aucun titre publié dans cet album pour le moment.", style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.padding(16.dp))
+                Text(
+                    if (album.type == "podcast") "Aucun épisode publié pour le moment." else "Aucun titre publié dans cet album pour le moment.",
+                    style = Texte.corps, color = p.encreAttenuee.compose, modifier = Modifier.padding(16.dp),
+                )
             }
         }
-        item(key = "pistes-titre") { SectionFiche(if (album.type == "podcast") "Épisodes" else "Pistes") {} }
         itemsIndexed(titres, key = { _, t -> "piste-${t.id}" }) { i, titre ->
             LigneTitre(
                 titre, i + 1, titre.id == lecture.courant?.id, lecture.enLecture,

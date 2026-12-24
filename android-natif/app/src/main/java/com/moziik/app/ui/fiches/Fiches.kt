@@ -65,6 +65,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.moziik.app.ui.composants.pulsation
+import kotlinx.coroutines.Job
 
 sealed interface EtatFiche<out T> {
     data object Chargement : EtatFiche<Nothing>
@@ -76,14 +84,18 @@ sealed interface EtatFiche<out T> {
 class ModeleFiche<T>(private val charger: suspend () -> T) : ViewModel() {
     private val _etat = MutableStateFlow<EtatFiche<T>>(EtatFiche.Chargement)
     val etat: StateFlow<EtatFiche<T>> = _etat.asStateFlow()
+    private var tache: Job? = null
 
     init {
         recharger()
     }
 
     fun recharger() {
+        // Un double appui sur « Réessayer » ou un rechargement pendant le premier : seul le dernier
+        // chargement compte, sinon le plus lent des deux écrasait la fiche avec une réponse périmée.
+        tache?.cancel()
         _etat.value = EtatFiche.Chargement
-        viewModelScope.launch {
+        tache = viewModelScope.launch {
             _etat.value = try {
                 EtatFiche.Prete(charger())
             } catch (e: CancellationException) {
@@ -282,6 +294,11 @@ fun BoutonFiche(
     actif: Boolean = false,
     chargement: Boolean = false,
     description: String? = libelle,
+    /**
+     * Vrai quand la personne vient de faire passer le bouton à l'état actif (aimé, abonné,
+     * ajouté) : l'icône grossit brièvement. Jamais vrai pour un état lu au chargement.
+     */
+    pulsation: Boolean = false,
 ) {
     val p = LocalPalette.current
     val forme = RoundedCornerShape(12.dp)
@@ -301,10 +318,14 @@ fun BoutonFiche(
             .padding(horizontal = if (libelle == null) 11.dp else 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (chargement) {
-            Egaliseur(hauteur = 14.dp, libelle = "Chargement", couleur = encre)
-        } else {
-            Icone(icone, description = if (libelle == null) description else null, teinte = encre, taille = 17.dp)
+        // La pulsation est posée sur une boîte qui reste en place : l'icône, elle, est remplacée par
+        // l'égaliseur pendant l'envoi, et revenue avec l'état déjà vrai elle ne pulserait pas.
+        Box(Modifier.pulsation(pulsation), contentAlignment = Alignment.Center) {
+            if (chargement) {
+                Egaliseur(hauteur = 14.dp, libelle = "Chargement", couleur = encre)
+            } else {
+                Icone(icone, description = if (libelle == null) description else null, teinte = encre, taille = 17.dp)
+            }
         }
         if (libelle != null) {
             Spacer(Modifier.width(8.dp))
@@ -351,3 +372,49 @@ fun dureeTotale(secondes: Double): String {
 
 /** Accord simple : « 1 titre », « 12 titres ». */
 fun nombre(n: Int, mot: String): String = "$n $mot${if (n > 1) "s" else ""}"
+
+/**
+ * Le passage d'un filtre à l'autre (type de recherche, période d'un classement, sorte de
+ * contenu de l'accueil), repris du filtre des conversations de Finday : le nouveau contenu
+ * se pose en fondu en montant de 8 dp, au lieu de remplacer l'ancien d'un coup.
+ */
+class ChangementFiltre internal constructor(
+    internal val avancement: Animatable<Float, AnimationVector1D>,
+    private val change: MutableState<Boolean>,
+) {
+    /**
+     * Vrai dès qu'un filtre a changé sur l'écran, et gardé au retour : les lignes qui arrivent
+     * ensuite n'ont plus d'entrée en cascade, le fondu du contenu en tient lieu.
+     */
+    val aChange: Boolean get() = change.value
+}
+
+/**
+ * Suit [cle], ce que le contenu affiché représente (le filtre des données affichées, pas
+ * celui qu'on vient de toucher : sinon le fondu jouerait sur l'ancien contenu, avant que le
+ * nouveau n'arrive). Rien au premier affichage ni au retour sur l'écran ; rien non plus quand
+ * le contenu apparaît ou disparaît (clé nulle), qui a ses propres entrées.
+ */
+@Composable
+fun rememberChangementFiltre(cle: Any?): ChangementFiltre {
+    val avancement = remember { Animatable(1f) }
+    val change = rememberSaveable { mutableStateOf(false) }
+    // Tableau et non état : la clé précédente ne sert qu'à comparer, elle ne doit pas recomposer.
+    val precedente = remember { arrayOf<Any?>(cle) }
+    LaunchedEffect(cle) {
+        val avant = precedente[0]
+        precedente[0] = cle
+        if (cle == null || avant == null || avant == cle) return@LaunchedEffect
+        change.value = true
+        avancement.snapTo(0f)
+        avancement.animateTo(1f, tween(Mouvement.ENTREE_PAGE, easing = Mouvement.sortieDouce))
+    }
+    return remember { ChangementFiltre(avancement, change) }
+}
+
+/** Applique le fondu de [changement] ; lu au dessin, il ne recompose pas le contenu. */
+fun Modifier.changementFiltre(changement: ChangementFiltre): Modifier = graphicsLayer {
+    val t = changement.avancement.value
+    alpha = t
+    translationY = (1f - t) * 8.dp.toPx()
+}

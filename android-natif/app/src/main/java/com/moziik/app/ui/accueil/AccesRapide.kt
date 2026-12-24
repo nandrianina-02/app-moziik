@@ -22,7 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +47,9 @@ import com.moziik.app.ui.composants.Pochette
 import com.moziik.app.ui.conteneur
 import com.moziik.app.ui.menus.LocalMenus
 import com.moziik.app.ui.navigation
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import com.moziik.app.ui.composants.rememberMemoire
 import java.util.Calendar
 
 /*
@@ -146,9 +148,20 @@ fun GrilleAccesRapide(secours: List<Titre>, lancement: Lancement, modifier: Modi
     val lecture by c.lecteur.etat.collectAsStateWithLifecycle()
     val portee = rememberCoroutineScope()
     val connecte = session is EtatSession.Connecte
-    val recents by produceState<List<Titre>?>(null, connecte) {
-        value = if (connecte) runCatching { c.bibliotheque.recents() }.getOrDefault(emptyList()) else emptyList()
+    // Gardées tant que l'accueil reste dans la pile, puis relues : au retour d'une fiche, la grille
+    // disparaissait le temps de les relire, et l'accueil sautait vers le haut à sa réapparition.
+    val memoire = rememberMemoire<Pair<Boolean, List<Titre>>?>("acces-rapide") { null }
+    LaunchedEffect(connecte) {
+        val lus = try {
+            if (connecte) c.bibliotheque.recents() else emptyList()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            memoire.value?.takeIf { it.first == connecte }?.second ?: emptyList()
+        }
+        memoire.value = connecte to lus
     }
+    val recents = memoire.value?.takeIf { it.first == connecte }?.second
     val titres = (recents?.takeIf { it.isNotEmpty() } ?: secours).take(if (connecte) 6 else 7)
     val source = if (connecte && !recents.isNullOrEmpty()) "Récemment écoutés" else "Accueil"
 
@@ -162,7 +175,7 @@ fun GrilleAccesRapide(secours: List<Titre>, lancement: Lancement, modifier: Modi
                     portee.launch {
                         runCatching { c.bibliotheque.titresAimes() }
                             .onSuccess { if (it.isEmpty()) c.alertes.signaler(AlerteLecture.Message("Aucun titre aimé pour l'instant.")) else c.lecteur.lire(it, 0, "Titres aimés") }
-                            .onFailure { c.alertes.signaler(AlerteLecture.Message("Les titres aimés n'ont pas pu être chargés.")) }
+                            .onFailure { if (it !is CancellationException) c.alertes.signaler(AlerteLecture.Message("Les titres aimés n'ont pas pu être chargés.")) }
                     }
                 }, null),
             )

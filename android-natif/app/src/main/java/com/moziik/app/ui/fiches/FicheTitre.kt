@@ -193,6 +193,13 @@ private fun CorpsTitre(donnees: DonneesTitre, onRetour: () -> Unit) {
                 }
             }
         }
+        if (aDesCredits(titre)) {
+            item(key = "credits") {
+                SectionFiche("Crédits") {
+                    CreditsTitre(titre, onArtiste = { nav.artiste(it) }, modifier = Modifier.padding(horizontal = 16.dp))
+                }
+            }
+        }
         val paroles = donnees.paroles
         if (paroles != null && !paroles.vides) {
             item(key = "paroles") {

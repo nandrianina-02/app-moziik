@@ -195,6 +195,16 @@ fun Coquille(sombre: Boolean, onBasculerMode: () -> Unit) {
         if (session is EtatSession.Connecte && c.alertes.alerte.value == AlerteLecture.Quota) c.alertes.oublier()
     }
 
+    // La session refusée par le site (expirée, révoquée ailleurs) : le dire, et mener à la
+    // connexion, plutôt que de repasser en visiteur sans un mot. La lecture continue.
+    val expiree by c.session.expiree.collectAsStateWithLifecycle()
+    LaunchedEffect(expiree) {
+        if (!expiree) return@LaunchedEffect
+        c.session.expirationVue()
+        c.alertes.signaler(AlerteLecture.Message("Ta session a expiré. Reconnecte-toi pour retrouver ton compte."))
+        aller(Destination.COMPTE)
+    }
+
     val navigationFiches = remember(navigation) {
         Navigation(
             navigation,

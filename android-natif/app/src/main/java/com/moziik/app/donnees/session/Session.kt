@@ -45,8 +45,29 @@ class Session(
     private val _etat = MutableStateFlow(etatDe(stockage.lire()))
     val etat: StateFlow<EtatSession> = _etat.asStateFlow()
 
+    private val _expiree = MutableStateFlow(false)
+    /**
+     * Vrai quand le site a refusé de renouveler la session (30 jours passés,
+     * révoquée depuis un autre appareil, compte suspendu) : la coquille le dit
+     * et ramène à la connexion, plutôt que de repasser l'app en visiteur sans
+     * un mot. Une déconnexion demandée ne compte pas.
+     */
+    val expiree: StateFlow<Boolean> = _expiree.asStateFlow()
+
+    /** Vrai pendant une déconnexion demandée : l'effacement qui suit n'est pas une expiration. */
+    @Volatile private var deconnexionDemandee = false
+
     init {
-        stockage.surChangement { _etat.value = etatDe(it) }
+        stockage.surChangement {
+            val avant = _etat.value
+            _etat.value = etatDe(it)
+            if (it == null && avant is EtatSession.Connecte && !deconnexionDemandee) _expiree.value = true
+        }
+    }
+
+    /** L'expiration a été signalée à la personne. */
+    fun expirationVue() {
+        _expiree.value = false
     }
 
     /**
@@ -127,9 +148,14 @@ class Session(
     var avantDeconnexion: suspend () -> Unit = {}
 
     suspend fun deconnexion() {
-        runCatching { avantDeconnexion() }
-        stockage.lire()?.let { session -> appel { api.deconnexion(DemandeRenouvellement(session.refreshToken)) } }
-        stockage.effacer()
+        deconnexionDemandee = true
+        try {
+            runCatching { avantDeconnexion() }
+            stockage.lire()?.let { session -> appel { api.deconnexion(DemandeRenouvellement(session.refreshToken)) } }
+            stockage.effacer()
+        } finally {
+            deconnexionDemandee = false
+        }
     }
 
     /**

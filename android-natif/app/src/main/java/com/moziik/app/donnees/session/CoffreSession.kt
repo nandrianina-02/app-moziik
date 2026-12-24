@@ -44,9 +44,18 @@ class CoffreSession(contexte: Context) : StockageSession {
     }
 
     @Synchronized override fun ecrire(session: SessionMobile) {
+        val precedente = if (lue) cache else null
         cache = session
         lue = true
-        preferences.edit().putString(CLE, chiffrer(json.encodeToString(SessionMobile.serializer(), session))).apply()
+        try {
+            preferences.edit().putString(CLE, chiffrer(json.encodeToString(SessionMobile.serializer(), session))).apply()
+        } catch (e: Exception) {
+            // Keystore indisponible (certains appareils, après une mise à jour du système) :
+            // la session vit en mémoire jusqu'à la fermeture de l'app. Appelée depuis le fil
+            // d'OkHttp au renouvellement du jeton, l'exception ferait tomber l'application.
+            // Une copie d'un autre compte ne doit pas revenir au prochain lancement.
+            if (precedente?.refreshToken != session.refreshToken) preferences.edit().remove(CLE).apply()
+        }
         ecouteurs.forEach { it(session) }
     }
 

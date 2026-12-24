@@ -129,5 +129,18 @@ class SessionTest {
         serveur.shutdown()
         session.deconnexion()
         assertNull(stockage.lire())
+        // Une déconnexion demandée n'est pas une session expirée.
+        assertEquals(false, session.expiree.value)
+    }
+
+    @Test
+    fun une_session_oubliee_par_le_reseau_est_signalee_expiree() {
+        stockage.ecrire(SessionMobile("acces", "renouvellement", com.moziik.app.donnees.reseau.UtilisateurCourt("u1", "Ana", "a@b.mg", null, "member")))
+        // Ce que fait le renouvellement refusé (RenouvellementJeton).
+        stockage.effacer()
+        assertEquals(EtatSession.Anonyme, session.etat.value)
+        assertEquals(true, session.expiree.value)
+        session.expirationVue()
+        assertEquals(false, session.expiree.value)
     }
 }
